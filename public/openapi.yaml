@@ -1494,19 +1494,6 @@ components:
           type: string
           examples:
             - rc/noopauth
-    ServeInfo:
-      type: object
-      properties:
-        id:
-          type: string
-          examples:
-            - nfs-ecfc6852
-        addr:
-          type: string
-          examples:
-            - "[::]:4321"
-        params:
-          type: object
 paths:
   /rc/noop:
     post:
@@ -9584,142 +9571,191 @@ paths:
       operationId: serve_start
       tags:
         - Serve
-      summary: Start a file server
-      description: >-
-        Starts a file server that exposes a remote over a specified protocol (HTTP,
-        WebDAV, FTP, SFTP, NFS, DLNA, or S3). The server runs in the background
-        and is assigned a unique ID that you can use with serve/stop to shut it down.
-        Set the addr parameter to control which address and port the server listens on.
+      summary: Start a file server (HTTP, WebDAV, S3, SFTP…)
+      description: |
+        **Starts a server inside rclone** that shares a remote over a network protocol,
+        like `rclone serve <type>`. You can run several at once; each gets an `id`.
+
+        | Parameter | Meaning |
+        |---|---|
+        | `type` | `http`, `webdav`, `ftp`, `sftp`, `nfs`, `dlna`, `s3`, `restic` (see `serve/types`) |
+        | `fs` | Remote to share, e.g. `data:` |
+        | `addr` | Where to listen, e.g. `:8081` (all interfaces) or `127.0.0.1:8081` |
+        | *any `rclone serve` flag* | Flag name without `--`, `-` → `_`: `--vfs-cache-mode` → `vfs_cache_mode`, `--user` → `user`, `--read-only` → `read_only` |
+        | `opt`, `vfsOpt`, `proxyOpt` | Same options as nested objects (they win over flat ones) |
+
+        Global options (transfers, filters) must go in `_config` / `_filter`.
+
+        🔐 Set `user`/`pass` (or `htpasswd`) for anything not on localhost. Servers
+        started without them are **open to anyone who can reach the port**.
+
+        In the Docker playground, ports **8081-8085** are published, so start servers on
+        `addr: ":8081"` and open `http://localhost:8081` on your machine.
+
+        **CLI:** `rclone serve webdav data: --addr :8081 --user u --pass p`
       security:
         - basicAuth: []
       requestBody:
+        required: true
         content:
           application/json:
             schema:
-              type: object
-              properties:
-                type:
-                  type: string
-                  enum:
-                    - http
-                    - webdav
-                    - ftp
-                    - sftp
-                    - nfs
-                    - dlna
-                    - s3
-                fs:
-                  type: string
-                  examples:
-                    - "drive:"
-                addr:
-                  type: string
-                  examples:
-                    - :8080
-                vfs_cache_mode:
-                  type: string
-                  enum:
-                    - off
-                    - minimal
-                    - writes
-                    - full
-              required:
-                - type
-                - fs
+              allOf:
+                - type: object
+                  additionalProperties: true
+                  properties:
+                    type:
+                      type: string
+                      enum: [dlna, ftp, http, nfs, restic, s3, sftp, webdav]
+                      description: Server protocol.
+                    fs:
+                      $ref: "#/components/schemas/Fs"
+                    addr:
+                      type: string
+                      description: Listen address (`[host]:port`).
+                    user:
+                      type: string
+                      description: Username clients must use (http, webdav, ftp, sftp, restic).
+                    pass:
+                      type: string
+                      description: Password for `user`.
+                    read_only:
+                      type: boolean
+                      description: Don't allow changes.
+                    vfs_cache_mode:
+                      type: string
+                      enum: ["off", minimal, writes, full]
+                      description: VFS cache mode (flat form of `vfsOpt.CacheMode`).
+                    opt:
+                      type: object
+                      additionalProperties: true
+                      description: Protocol-specific options (as in `options/get` for that block, e.g. `http`, `ftp`).
+                    vfsOpt:
+                      $ref: "#/components/schemas/VfsOptions"
+                    proxyOpt:
+                      type: object
+                      additionalProperties: true
+                      description: Auth proxy options, e.g. `{"AuthProxy": "/path/to/program"}`.
+                  required:
+                    - type
+                    - fs
+                - $ref: "#/components/schemas/SpecialParams"
+            examples:
+              http:
+                summary: Browse files in a web browser (HTTP)
+                value:
+                  type: http
+                  fs: "data:"
+                  addr: ":8081"
+              webdav:
+                summary: WebDAV with login and write cache
+                value:
+                  type: webdav
+                  fs: "minio:playground"
+                  addr: ":8082"
+                  user: dav
+                  pass: davpass
+                  vfs_cache_mode: writes
+              s3:
+                summary: S3-compatible API for any remote
+                description: Clients use access key `key` / secret `secret`.
+                value:
+                  type: s3
+                  fs: "data:"
+                  addr: ":8083"
+                  auth_key:
+                    - key,secret
+              sftp:
+                summary: SFTP server, read-only
+                value:
+                  type: sftp
+                  fs: "data:"
+                  addr: ":8084"
+                  user: sftpuser
+                  pass: sftppass
+                  read_only: true
+              nested:
+                summary: Nested option objects
+                value:
+                  type: nfs
+                  fs: "data:"
+                  addr: ":8085"
+                  vfsOpt:
+                    CacheMode: full
       responses:
         "200":
-          description: Success.
+          description: |
+            **Server running.** `id` identifies it for `serve/stop`; `addr` is the actual
+            listen address (`0.0.0.0:8081` / `[::]:8081` when you gave `:8081`).
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ServeInfo"
+                type: object
+                properties:
+                  id:
+                    type: string
+                    description: Server ID, `<type>-<random>`.
+                  addr:
+                    type: string
+                    description: Address the server listens on.
               examples:
-                - addr: "[::]:4321"
-                  id: nfs-ecfc6852
+                http:
+                  summary: HTTP server started
+                  value:
+                    addr: 0.0.0.0:8081
+                    id: http-9442a827
+                webdav:
+                  summary: WebDAV server started
+                  value:
+                    addr: 0.0.0.0:8082
+                    id: webdav-5069f09f
         "400":
-          description: Missing required parameter.
+          description: "**`fs` missing.** (A missing `type` is reported as a 500 `could not find serve type=\"\"`.)"
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/BadRequestResponse"
+                $ref: "#/components/schemas/RcError"
+              examples:
+                noFs:
+                  summary: Missing fs
+                  value:
+                    error: Didn't find key "fs" in input
+                    input:
+                      addr: ":8081"
+                      type: http
+                    path: serve/start
+                    status: 400
+        "500":
+          description: "**Server couldn't start**: unknown type, port already in use, invalid option…"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                badType:
+                  summary: Unknown server type
+                  value:
+                    error: could not find serve type="nope"
+                    input:
+                      addr: ":8091"
+                      fs: "data:"
+                      type: nope
+                    path: serve/start
+                    status: 500
+                portInUse:
+                  summary: Port already in use
+                  value:
+                    error: 'could not start serve "http": failed to init server: listen tcp :8081: bind: address already in use'
+                    input:
+                      addr: ":8081"
+                      fs: "data:"
+                      type: http
+                    path: serve/start
+                    status: 500
+        "401":
+          $ref: "#/components/responses/Unauthorized"
         "403":
-          description: Authentication required.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ForbiddenResponse"
-        "500":
-          description: Error.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-  /serve/stop:
-    post:
-      operationId: serve_stop
-      tags:
-        - Serve
-      summary: Stop a file server
-      description: >-
-        Stops a running file server by its unique ID (returned by serve/start or
-        visible in serve/list). The server will stop accepting new connections
-        and shut down gracefully.
-      requestBody:
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                id:
-                  type: string
-                  examples:
-                    - nfs-ecfc6852
-              required:
-                - id
-      responses:
-        "200":
-          description: Success.
-          content:
-            application/json:
-              schema:
-                type: object
-                description: "Empty response on success."
-        "400":
-          description: Missing required parameter.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/BadRequestResponse"
-        "500":
-          description: Error.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-  /serve/stopall:
-    post:
-      operationId: serve_stopall
-      tags:
-        - Serve
-      summary: Stop all file servers
-      description: >-
-        Stops all running file servers at once. Useful for cleanup before shutting
-        down the rclone process or when you need to restart all servers with new
-        configurations.
-      responses:
-        "200":
-          description: Success.
-          content:
-            application/json:
-              schema:
-                type: object
-                description: "Empty response on success."
-      requestBody:
-        content:
-          application/json:
-            schema:
-              type: object
-            example:
+          $ref: "#/components/responses/Forbidden"
 
   /serve/list:
     post:
@@ -9727,13 +9763,25 @@ paths:
       tags:
         - Serve
       summary: List running servers
-      description: >-
-        Returns a list of all currently running file servers, including their IDs,
-        listening addresses, and configuration parameters. Use the server ID from
-        this list with serve/stop to shut down a specific server.
+      description: |
+        Lists **servers started with `serve/start`**, with their ID, address and the
+        parameters they were started with.
+
+        ⚠️ `params` echoes everything, **including passwords**.
+      security:
+        - basicAuth: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+            examples:
+              empty:
+                summary: No parameters needed
+                value: {}
       responses:
         "200":
-          description: Success.
+          description: "**Running servers.** Empty array when none."
           content:
             application/json:
               schema:
@@ -9742,27 +9790,174 @@ paths:
                   list:
                     type: array
                     items:
-                      $ref: "#/components/schemas/ServeInfo"
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                        addr:
+                          type: string
+                        params:
+                          type: object
+                          additionalProperties: true
+              examples:
+                two:
+                  summary: HTTP and WebDAV servers
+                  value:
+                    list:
+                      - id: http-9442a827
+                        addr: 0.0.0.0:8081
+                        params:
+                          addr: ":8081"
+                          fs: "data:"
+                          type: http
+                      - id: webdav-5069f09f
+                        addr: 0.0.0.0:8082
+                        params:
+                          addr: ":8082"
+                          fs: "minio:playground"
+                          pass: davpass
+                          type: webdav
+                          user: dav
+                          vfs_cache_mode: writes
+                none:
+                  summary: No servers
+                  value:
+                    list: []
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /serve/stop:
+    post:
+      operationId: serve_stop
+      tags:
+        - Serve
+      summary: Stop one server
+      description: |
+        **Stops a server** by the `id` returned from `serve/start` (or `serve/list`).
+        Connected clients are disconnected.
+      security:
+        - basicAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                id:
+                  type: string
+                  description: Server ID.
+              required:
+                - id
+            examples:
+              stop:
+                summary: Stop a server
+                value:
+                  id: http-9442a827
+      responses:
+        "200":
+          description: "**Stopped.**"
+          content:
+            application/json:
+              schema:
+                type: object
+              examples:
+                done:
+                  summary: Done
+                  value: {}
+        "400":
+          description: "**`id` missing.**"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                missing:
+                  summary: Missing id
+                  value:
+                    error: Didn't find key "id" in input
+                    input: {}
+                    path: serve/stop
+                    status: 400
+        "500":
+          description: "**No server with that ID.**"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                notFound:
+                  summary: Unknown id
+                  value:
+                    error: server with id="nope" not found
+                    input:
+                      id: nope
+                    path: serve/stop
+                    status: 500
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /serve/stopall:
+    post:
+      operationId: serve_stopall
+      tags:
+        - Serve
+      summary: Stop all servers
+      description: "**Stops every server** started with `serve/start`. Returns `{}` even if none were running."
+      security:
+        - basicAuth: []
       requestBody:
         content:
           application/json:
             schema:
               type: object
-            example:
+            examples:
+              empty:
+                summary: No parameters needed
+                value: {}
+      responses:
+        "200":
+          description: "**All stopped.**"
+          content:
+            application/json:
+              schema:
+                type: object
+              examples:
+                done:
+                  summary: Done
+                  value: {}
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
 
   /serve/types:
     post:
       operationId: serve_types
       tags:
         - Serve
-      summary: List server types
-      description: >-
-        Returns the list of file serving protocol types available on this rclone
-        build (e.g., http, webdav, ftp, sftp, nfs, dlna, s3). Use this to check
-        which protocols you can pass to serve/start.
+      summary: List available server types
+      description: |
+        Lists the **protocols** this rclone can serve, the valid values for `type` in
+        `serve/start`.
+      security:
+        - basicAuth: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+            examples:
+              empty:
+                summary: No parameters needed
+                value: {}
       responses:
         "200":
-          description: Success.
+          description: "**Server types.**"
           content:
             application/json:
               schema:
@@ -9772,21 +9967,23 @@ paths:
                     type: array
                     items:
                       type: string
-              example:
-                types:
-                  - http
-                  - webdav
-                  - ftp
-                  - sftp
-                  - nfs
-                  - dlna
-                  - s3
-      requestBody:
-        content:
-          application/json:
-            schema:
-              type: object
-            example:
+              examples:
+                all:
+                  summary: rclone v1.76 official build
+                  value:
+                    types:
+                      - dlna
+                      - ftp
+                      - http
+                      - nfs
+                      - restic
+                      - s3
+                      - sftp
+                      - webdav
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
   /options/get:
     post:
       operationId: options_get
