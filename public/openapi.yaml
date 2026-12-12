@@ -4907,6 +4907,13 @@ paths:
                   srcRemote: notes/todo.md
                   dstFs: "data:"
                   dstRemote: notes/todo-backup.md
+              localToWebdav:
+                summary: Copy a local file to the WebDAV server
+                value:
+                  srcFs: "data:"
+                  srcRemote: notes/todo.md
+                  dstFs: "webdav:"
+                  dstRemote: shared/todo.md
       responses:
         "200":
           description: "**Copied** (or already identical). Empty object."
@@ -6601,6 +6608,12 @@ paths:
                   dstFs: "webdav:"
                   _config:
                     SizeOnly: true
+              webdavVsMinio:
+                summary: Compare the WebDAV server with a MinIO bucket
+                value:
+                  srcFs: "webdav:"
+                  dstFs: "minio:playground"
+                  combined: true
               sumFile:
                 summary: Verify against an MD5SUMS file
                 value:
@@ -7367,6 +7380,11 @@ paths:
                   _config:
                     Transfers: 8
                     BwLimit: 5M
+              webdavToMinio:
+                summary: Copy everything on the WebDAV server to MinIO
+                value:
+                  srcFs: "webdav:"
+                  dstFs: "minio:playground/from-webdav"
       responses:
         "200":
           description: |
@@ -7522,6 +7540,23 @@ paths:
                   _config:
                     BackupDir: "webdav:deleted"
                     MaxDelete: 10
+              versioned:
+                summary: Keep every old version in a dated folder
+                description: |
+                  Files that the sync would overwrite or delete are moved to
+                  `minio:playground/versions` first, with the date added before
+                  the extension (`notes/todo.md` becomes
+                  `versions/notes/todo-2026-12-13.md`). Change `Suffix` to the
+                  current date or time on each run to keep one copy per run.
+                  `BackupDir` must be on the same remote as `dstFs` and must not
+                  sit inside it.
+                value:
+                  srcFs: "data:"
+                  dstFs: "minio:playground/mirror"
+                  _config:
+                    BackupDir: "minio:playground/versions"
+                    Suffix: "-2026-12-13"
+                    SuffixKeepExtension: true
               filtered:
                 summary: Only .txt files (others on destination are kept)
                 value:
