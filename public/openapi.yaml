@@ -3282,7 +3282,7 @@ paths:
                 parameters:
                   type: object
                   additionalProperties: true
-                  description: Backend options (`key: value`).
+                  description: "Backend options (`key: value`)."
                 opt:
                   $ref: "#/components/schemas/ConfigOpt"
               required:
@@ -7799,7 +7799,7 @@ paths:
                       description: Show what would happen without changing anything.
                     resync:
                       type: boolean
-                      description: Build the baseline (required on first run). Equivalent to `resyncMode: path1`.
+                      description: "Build the baseline (required on first run). Equivalent to `resyncMode: path1`."
                     resyncMode:
                       type: string
                       enum: [path1, path2, newer, older, larger, smaller]
@@ -8937,7 +8937,7 @@ paths:
                   description: VFS name from `vfs/list` (or the remote it serves). Optional when only one VFS is active.
             examples:
               byFs:
-                summary: Stats for the VFS serving data:
+                summary: "Stats for the VFS serving data:"
                 value:
                   fs: "data:"
               only:
@@ -9390,7 +9390,7 @@ paths:
                   description: VFS to use (optional if only one is active).
             examples:
               byFs:
-                summary: Queue of the VFS serving data:
+                summary: "Queue of the VFS serving data:"
                 value:
                   fs: "data:"
       responses:
@@ -9635,7 +9635,7 @@ paths:
                     proxyOpt:
                       type: object
                       additionalProperties: true
-                      description: Auth proxy options, e.g. `{"AuthProxy": "/path/to/program"}`.
+                      description: 'Auth proxy options, e.g. `{"AuthProxy": "/path/to/program"}`.'
                   required:
                     - type
                     - fs
