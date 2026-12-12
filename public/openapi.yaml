@@ -4197,49 +4197,114 @@ paths:
       operationId: operations_list
       tags:
         - Operations
-      summary: List files and directories
-      description: >-
-        Lists files and directories at a given path on a remote. This is one of the
-        most commonly used endpoints for browsing remote storage. Use the opt parameter
-        to control recursion, include file hashes, filter for files or directories only,
-        and retrieve metadata. The fs parameter specifies the remote (e.g., "drive:"),
-        and remote specifies the path within it.
+      summary: List files and folders
+      description: |
+        **Lists the contents of a folder** on any remote, in the same JSON format as
+        `rclone lsjson`. The everyday "browse" endpoint.
+
+        - `fs` = which remote (`"data:"`), `remote` = folder inside it (`""` for the root).
+          `remote` is **required**, even if empty.
+        - `opt` chooses recursion, files/dirs only, hashes, metadata…
+        - `_filter` works here: e.g. `{"_filter": {"IncludeRule": ["*.jpg"]}}`.
+
+        Tip: for a single item use `operations/stat`; for big trees with `recurse`, set
+        `"fast_list": true` on bucket remotes (S3…) to use fewer API calls.
+
+        **CLI:** `rclone lsjson data:photos` / `rclone rc operations/list fs=data: remote=photos`
       security:
         - basicAuth: []
       requestBody:
+        required: true
         content:
           application/json:
             schema:
-              type: object
-              properties:
-                fs:
-                  type: string
-                  examples:
-                    - drive:documents
-                remote:
-                  type: string
-                  examples:
-                    - subfolder
-                opt:
-                  $ref: "#/components/schemas/ListOptions"
-              required:
-                - fs
-            example:
-              fs: "/data"
-              remote: ""
-              opt:
-                recurse: false
-                noModTime: false
-                showEncrypted: false
-                showOrigIDs: false
-                showHash: false
-                noMimeType: false
-                dirsOnly: false
-                filesOnly: false
-                metadata: false
+              allOf:
+                - type: object
+                  properties:
+                    fs:
+                      $ref: "#/components/schemas/Fs"
+                    remote:
+                      type: string
+                      description: Folder path inside `fs`. Use `""` for the root.
+                    opt:
+                      $ref: "#/components/schemas/ListOptions"
+                  required:
+                    - fs
+                    - remote
+                - $ref: "#/components/schemas/SpecialParams"
+            examples:
+              root:
+                summary: List the root of a remote
+                value:
+                  fs: "data:"
+                  remote: ""
+              folder:
+                summary: List one folder
+                value:
+                  fs: "data:"
+                  remote: photos
+              recursiveWithHashes:
+                summary: All files, recursively, with MD5 hashes
+                value:
+                  fs: "data:"
+                  remote: ""
+                  opt:
+                    recurse: true
+                    filesOnly: true
+                    showHash: true
+                    hashTypes:
+                      - md5
+              dirsOnlyFast:
+                summary: Only folders, skip slow fields
+                value:
+                  fs: "data:"
+                  remote: ""
+                  opt:
+                    dirsOnly: true
+                    noModTime: true
+                    noMimeType: true
+              withMetadata:
+                summary: Include metadata (permissions, owner, times)
+                value:
+                  fs: "data:"
+                  remote: notes
+                  opt:
+                    metadata: true
+                    filesOnly: true
+              filtered:
+                summary: Only Markdown files (using _filter)
+                value:
+                  fs: "data:"
+                  remote: ""
+                  opt:
+                    recurse: true
+                  _filter:
+                    IncludeRule:
+                      - "*.md"
+              s3Bucket:
+                summary: List a MinIO / S3 bucket
+                value:
+                  fs: "minio:playground"
+                  remote: ""
+              localPath:
+                summary: List a local path without a configured remote
+                value:
+                  fs: /tmp
+                  remote: ""
+              inlineRemote:
+                summary: Remote defined on the fly (JSON object)
+                value:
+                  fs:
+                    type: local
+                    _root: /data
+                  remote: photos
       responses:
         "200":
-          description: Success.
+          description: |
+            **The listing** as an array of [items](#model/listitem). `Path` is relative to
+            `fs` (so it includes `remote`). Directories have `IsDir: true` and MIME type
+            `inode/directory`. The order is not guaranteed; sort on the client.
+            An empty folder gives `{"list": []}`.
           content:
             application/json:
               schema:
@@ -4249,114 +4314,1603 @@ paths:
                     type: array
                     items:
                       $ref: "#/components/schemas/ListItem"
+              examples:
+                folder:
+                  summary: Plain listing
+                  value:
+                    list:
+                      - Path: photos/cat.jpg
+                        Name: cat.jpg
+                        Size: 2048
+                        MimeType: image/jpeg
+                        ModTime: "2026-12-12T17:27:12.422569673Z"
+                        IsDir: false
+                      - Path: photos/holiday
+                        Name: holiday
+                        Size: 4096
+                        MimeType: inode/directory
+                        ModTime: "2026-12-12T17:27:12.422569673Z"
+                        IsDir: true
+                withHashes:
+                  summary: With showHash + hashTypes ["md5"]
+                  value:
+                    list:
+                      - Path: hello.txt
+                        Name: hello.txt
+                        Size: 13
+                        MimeType: text/plain; charset=utf-8
+                        ModTime: "2026-12-12T17:27:12.418569673Z"
+                        IsDir: false
+                        Hashes:
+                          md5: 65b94bba501970ff6faa71661f1bd3d3
+                withMetadata:
+                  summary: With metadata (local backend)
+                  value:
+                    list:
+                      - Path: notes/todo.md
+                        Name: todo.md
+                        Size: 17
+                        MimeType: text/markdown; charset=utf-8
+                        ModTime: "2026-12-12T17:27:12.418569673Z"
+                        IsDir: false
+                        Metadata:
+                          atime: "2026-12-12T17:27:55.440043471Z"
+                          btime: "2026-12-12T17:27:12.418569673Z"
+                          gid: "0"
+                          mode: "100644"
+                          mtime: "2026-12-12T17:27:12.418569673Z"
+                          uid: "0"
+                fastDirs:
+                  summary: With dirsOnly + noModTime + noMimeType
+                  value:
+                    list:
+                      - Path: photos
+                        Name: photos
+                        Size: 4096
+                        ModTime: ""
+                        IsDir: true
+                empty:
+                  summary: Empty folder
+                  value:
+                    list: []
         "400":
-          description: Missing required parameter.
+          description: "**Missing or wrongly typed parameter.** `fs` and `remote` are both required; `remote` must be a string."
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/BadRequestResponse"
-        "403":
-          description: Authentication required.
+                $ref: "#/components/schemas/RcError"
+              examples:
+                noRemote:
+                  summary: Forgot remote (use "" for the root)
+                  value:
+                    error: Didn't find key "remote" in input
+                    input:
+                      fs: "data:"
+                    path: operations/list
+                    status: 400
+                wrongType:
+                  summary: remote is not a string
+                  value:
+                    error: expecting string value for key "remote" (was float64)
+                    input:
+                      fs: "data:"
+                      remote: 3
+                    path: operations/list
+                    status: 400
+        "404":
+          description: "**Folder doesn't exist.**"
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ForbiddenResponse"
+                $ref: "#/components/schemas/RcError"
+              examples:
+                notFound:
+                  summary: Directory not found
+                  value:
+                    error: "error in ListJSON: directory not found"
+                    input:
+                      fs: "data:"
+                      remote: missing
+                    path: operations/list
+                    status: 404
         "500":
-          description: Error.
+          description: "**Remote problem**: unknown remote name, bad credentials, network error…"
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ErrorResponse"
+                $ref: "#/components/schemas/RcError"
+              examples:
+                unknownRemote:
+                  summary: Remote not in the config
+                  value:
+                    error: didn't find section in config file ("nosuchremote")
+                    input:
+                      fs: "nosuchremote:"
+                      remote: ""
+                    path: operations/list
+                    status: 500
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
   /operations/stat:
     post:
       operationId: operations_stat
       tags:
         - Operations
-      summary: Get file/directory info
-      description: >-
-        Returns metadata about a single file or directory, including name, size,
-        modification time, and MIME type. Returns null for the item field if the
-        path does not exist, rather than returning an error. Use this to check
-        whether a specific file exists before attempting to download or modify it.
+      summary: Get info about one file or folder
+      description: |
+        Returns **information about a single file or folder** (same fields as one item of
+        `operations/list`). Accepts the same `opt` as `operations/list` (`showHash`,
+        `metadata`…).
+
+        ⚠️ If the path doesn't exist you get **200 with `"item": null`**, not a 404, so
+        it doubles as an "exists?" check.
+
+        Tip: if you only care about files, set `opt.filesOnly: true`. It's much faster
+        on some remotes.
+
+        **CLI:** `rclone lsjson --stat data:hello.txt`
       security:
         - basicAuth: []
       requestBody:
+        required: true
         content:
           application/json:
             schema:
-              type: object
-              properties:
-                fs:
-                  type: string
-                  examples:
-                    - "drive:"
-                remote:
-                  type: string
-                  examples:
-                    - report.pdf
-                opt:
-                  $ref: "#/components/schemas/ListOptions"
-              required:
-                - fs
-                - remote
+              allOf:
+                - type: object
+                  properties:
+                    fs:
+                      $ref: "#/components/schemas/Fs"
+                    remote:
+                      type: string
+                      description: Path of the file or folder inside `fs`.
+                    opt:
+                      $ref: "#/components/schemas/ListOptions"
+                  required:
+                    - fs
+                    - remote
+                - $ref: "#/components/schemas/SpecialParams"
+            examples:
+              file:
+                summary: Stat a file
+                value:
+                  fs: "data:"
+                  remote: hello.txt
+              folder:
+                summary: Stat a folder
+                value:
+                  fs: "data:"
+                  remote: photos
+              withHash:
+                summary: Stat with all supported hashes
+                value:
+                  fs: "data:"
+                  remote: hello.txt
+                  opt:
+                    showHash: true
+              exists:
+                summary: Existence check for a path that doesn't exist
+                value:
+                  fs: "data:"
+                  remote: does-not-exist.txt
       responses:
         "200":
-          description: Success.
+          description: |
+            **`item`** is the file/folder info, or **`null` if nothing exists at that path**.
           content:
             application/json:
               schema:
                 type: object
                 properties:
                   item:
-                    $ref: "#/components/schemas/ListItem"
-                    nullable: true
-                    description: "File or directory info, or null if not found."
+                    oneOf:
+                      - $ref: "#/components/schemas/ListItem"
+                      - type: "null"
+              examples:
+                file:
+                  summary: A file
+                  value:
+                    item:
+                      Path: hello.txt
+                      Name: hello.txt
+                      Size: 13
+                      MimeType: text/plain; charset=utf-8
+                      ModTime: "2026-12-12T17:27:12.418569673Z"
+                      IsDir: false
+                folder:
+                  summary: A folder
+                  value:
+                    item:
+                      Path: photos
+                      Name: photos
+                      Size: 4096
+                      MimeType: inode/directory
+                      ModTime: "2026-12-12T17:27:12.422569673Z"
+                      IsDir: true
+                withHashes:
+                  summary: With showHash (local disk computes all hash types)
+                  value:
+                    item:
+                      Path: hello.txt
+                      Name: hello.txt
+                      Size: 13
+                      MimeType: text/plain; charset=utf-8
+                      ModTime: "2026-12-12T17:27:12.418569673Z"
+                      IsDir: false
+                      Hashes:
+                        crc32: 70cac9b2
+                        md5: 65b94bba501970ff6faa71661f1bd3d3
+                        sha1: 6f4ebb04e9aa022d5d48bd4c5df3820c7088197f
+                        sha256: ba862bc9387e0c2bfc9661a3d83470b9bc28fe81f86115c8f1067bc76ed3afc9
+                notFound:
+                  summary: Nothing at that path
+                  value:
+                    item: null
         "400":
-          description: Missing required parameter.
+          description: "**Missing parameter** (`fs` or `remote`)."
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/BadRequestResponse"
-        "403":
-          description: Authentication required.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ForbiddenResponse"
+                $ref: "#/components/schemas/RcError"
+              examples:
+                noRemote:
+                  summary: Missing remote
+                  value:
+                    error: Didn't find key "remote" in input
+                    input:
+                      fs: "data:"
+                    path: operations/stat
+                    status: 400
         "500":
-          description: Error.
+          description: "**Remote problem** (unknown remote, access denied, network…)."
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ErrorResponse"
+                $ref: "#/components/schemas/RcError"
+              examples:
+                unknownRemote:
+                  summary: Remote not in the config
+                  value:
+                    error: didn't find section in config file ("nosuchremote")
+                    input:
+                      fs: "nosuchremote:"
+                      remote: a.txt
+                    path: operations/stat
+                    status: 500
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /operations/getfile:
+    post:
+      operationId: operations_getfile
+      tags:
+        - Operations
+      summary: Read a file's contents into JSON
+      description: |
+        **Downloads a (small) file and returns its contents** inside the JSON response,
+        as text or base64. Perfect for previews, reading config/text files, or the first
+        bytes of a file.
+
+        | Parameter | Meaning |
+        |---|---|
+        | `fs`, `remote` | The file. `fs` can also point straight at the file and `remote` be omitted |
+        | `offset` | Start at byte N (negative = from the end) |
+        | `count` | Read at most N bytes (`-1` = all) |
+        | `head` / `tail` | Only the first / last N bytes |
+        | `maxSize` | Lower the size limit (default and maximum **2 MiB**) |
+        | `base64` | Return base64. **Use this for binary files** (images, zips…) |
+
+        Files bigger than 2 MiB are refused unless you read a slice of them with
+        `offset`/`count`/`head`/`tail`. To stream big files with HTTP Range support, start
+        rclone with `--rc-serve` and use `GET /[remote:path]/file` (see **HTTP endpoints**).
+
+        **CLI:** `rclone cat data:notes/todo.md`
+
+        *New in rclone v1.76.*
+      security:
+        - basicAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - type: object
+                  properties:
+                    fs:
+                      $ref: "#/components/schemas/Fs"
+                    remote:
+                      type: string
+                      description: File path inside `fs` (optional if `fs` points at the file).
+                    offset:
+                      type: integer
+                      default: 0
+                      description: Start reading at this byte (negative counts from the end).
+                    count:
+                      type: integer
+                      default: -1
+                      description: Maximum bytes to read (`-1` = to the end).
+                    head:
+                      type: integer
+                      default: 0
+                      description: Only read the first N bytes.
+                    tail:
+                      type: integer
+                      default: 0
+                      description: Only read the last N bytes.
+                    maxSize:
+                      type: integer
+                      default: 2097152
+                      description: Size limit in bytes; can only be lowered.
+                    base64:
+                      type: boolean
+                      default: false
+                      description: Return the bytes base64-encoded (for binary data).
+                  required:
+                    - fs
+                - $ref: "#/components/schemas/SpecialParams"
+            examples:
+              text:
+                summary: Read a text file
+                value:
+                  fs: "data:"
+                  remote: hello.txt
+              head:
+                summary: First 4 bytes
+                value:
+                  fs: "data:"
+                  remote: notes/todo.md
+                  head: 4
+              tail:
+                summary: Last 6 bytes, fs pointing at the file
+                value:
+                  fs: "data:notes/todo.md"
+                  tail: 6
+              slice:
+                summary: 5 bytes starting at offset 5
+                value:
+                  fs: "data:"
+                  remote: notes/todo.md
+                  offset: 5
+                  count: 5
+              binary:
+                summary: First 12 bytes of a binary file, base64
+                value:
+                  fs: "data:"
+                  remote: photos/cat.jpg
+                  count: 12
+                  base64: true
+      responses:
+        "200":
+          description: "**File contents** in `result`: plain text, or a base64 string with `base64: true`."
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  result:
+                    type: string
+                    description: The file contents (or base64 of them).
+              examples:
+                text:
+                  summary: Text file
+                  value:
+                    result: "hello rclone\n"
+                head:
+                  summary: With head 4
+                  value:
+                    result: some
+                binary:
+                  summary: Base64
+                  value:
+                    result: EPO6zvfPfClbdNFi
+        "400":
+          description: "**Missing `fs`** or a parameter of the wrong type."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                noFs:
+                  summary: Missing fs
+                  value:
+                    error: Didn't find key "fs" in input
+                    input:
+                      remote: hello.txt
+                    path: operations/getfile
+                    status: 400
+        "404":
+          description: "**File doesn't exist.**"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                notFound:
+                  summary: No such file
+                  value:
+                    error: directory not found
+                    input:
+                      fs: "data:"
+                      remote: nope.md
+                    path: operations/getfile
+                    status: 404
+        "500":
+          description: "**File too large** (over 2 MiB or your `maxSize`) or another read error."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                tooBig:
+                  summary: Bigger than 2 MiB
+                  value:
+                    error: "requested size (3000000 bytes) exceeds maximum limit of 2097152 bytes; use offset/count, maxSize or --rc-serve"
+                    input:
+                      fs: "data:"
+                      remote: big.txt
+                    path: operations/getfile
+                    status: 500
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /operations/uploadfile:
+    post:
+      operationId: operations_uploadfile
+      tags:
+        - Operations
+      summary: Upload files (multipart form)
+      description: |
+        **Uploads one or more files** from the HTTP client to a folder on a remote, using
+        a standard `multipart/form-data` body (like an HTML file input).
+
+        - `fs` and `remote` (the destination **folder**) go in the **query string**.
+        - Each form part is one file; its **filename** becomes the name on the remote.
+          The form field names don't matter.
+        - Existing files with the same name are overwritten.
+
+        ```bash
+        curl -u admin:rcadminpass -X POST \
+          "http://localhost:5572/operations/uploadfile?fs=data:&remote=uploads" \
+          -F "file=@./report.pdf" -F "file2=@./photo.jpg"
+        ```
+      security:
+        - basicAuth: []
+      parameters:
+        - name: fs
+          in: query
+          required: true
+          description: Destination remote, e.g. `data:`.
+          schema:
+            type: string
+          example: "data:"
+        - name: remote
+          in: query
+          required: true
+          description: Destination folder inside `fs` (`""` for the root). Created if missing.
+          schema:
+            type: string
+          example: uploads
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: A file to upload. Add more parts for more files.
+              additionalProperties:
+                type: string
+                format: binary
+            encoding:
+              file:
+                contentType: application/octet-stream
+      responses:
+        "200":
+          description: "**Uploaded.** Empty object. All files were written."
+          content:
+            application/json:
+              schema:
+                type: object
+              examples:
+                done:
+                  summary: Uploaded
+                  value: {}
+        "400":
+          description: "**`fs` or `remote` missing** from the query string."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                noRemote:
+                  summary: Missing remote
+                  value:
+                    error: Didn't find key "remote" in input
+                    input: {}
+                    path: operations/uploadfile
+                    status: 400
+        "500":
+          description: |
+            **Upload failed** (remote error, permission denied, unknown remote).
+            Note: a body that isn't `multipart/form-data` is *not* an error. rclone simply
+            uploads nothing and returns `{}`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                unknownRemote:
+                  summary: Unknown remote
+                  value:
+                    error: didn't find section in config file ("nosuch")
+                    input:
+                      fs: "nosuch:"
+                      remote: uploads
+                    path: operations/uploadfile
+                    status: 500
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /operations/copyfile:
+    post:
+      operationId: operations_copyfile
+      tags:
+        - Operations
+      summary: Copy a single file
+      description: |
+        **Copies one file**, within a remote or between any two remotes, optionally under
+        a new name. Like `rclone copyto`.
+
+        - Uses a **server-side copy** when possible (same remote, supporting backends):
+          no data flows through rclone.
+        - Skips the copy if the destination already has an identical file (size + time,
+          or checksum with `_config: {"CheckSum": true}`).
+        - Missing destination folders are created.
+
+        For whole folders use `sync/copy`.
+
+        **CLI:** `rclone copyto data:hello.txt mem:backup/hello-copy.txt`
+      security:
+        - basicAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - type: object
+                  properties:
+                    srcFs:
+                      $ref: "#/components/schemas/Fs"
+                    srcRemote:
+                      type: string
+                      description: Source file path inside `srcFs`.
+                    dstFs:
+                      $ref: "#/components/schemas/Fs"
+                    dstRemote:
+                      type: string
+                      description: Destination file path inside `dstFs` (can be a new name).
+                  required:
+                    - srcFs
+                    - srcRemote
+                    - dstFs
+                    - dstRemote
+                - $ref: "#/components/schemas/SpecialParams"
+            examples:
+              toMemory:
+                summary: Copy a local file to the in-memory remote
+                value:
+                  srcFs: "data:"
+                  srcRemote: hello.txt
+                  dstFs: "mem:"
+                  dstRemote: backup/hello-copy.txt
+              toS3:
+                summary: Upload a file to a MinIO bucket
+                value:
+                  srcFs: "data:"
+                  srcRemote: photos/cat.jpg
+                  dstFs: "minio:playground"
+                  dstRemote: images/cat.jpg
+              rename:
+                summary: Duplicate within the same remote
+                value:
+                  srcFs: "data:"
+                  srcRemote: notes/todo.md
+                  dstFs: "data:"
+                  dstRemote: notes/todo-backup.md
+      responses:
+        "200":
+          description: "**Copied** (or already identical). Empty object."
+          content:
+            application/json:
+              schema:
+                type: object
+              examples:
+                done:
+                  summary: Copied
+                  value: {}
+        "202":
+          $ref: "#/components/responses/AsyncAccepted"
+        "400":
+          description: "**Missing parameter**: all four (`srcFs`, `srcRemote`, `dstFs`, `dstRemote`) are required."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                missing:
+                  summary: Missing dstRemote
+                  value:
+                    error: Didn't find key "dstRemote" in input
+                    input:
+                      srcFs: "data:"
+                      srcRemote: hello.txt
+                      dstFs: "mem:"
+                    path: operations/copyfile
+                    status: 400
+        "404":
+          description: "**Source file doesn't exist.**"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                notFound:
+                  summary: Source not found
+                  value:
+                    error: object not found
+                    input:
+                      srcFs: "data:"
+                      srcRemote: nope.txt
+                      dstFs: "mem:"
+                      dstRemote: x.txt
+                    path: operations/copyfile
+                    status: 404
+        "500":
+          description: "**Copy failed** (remote error, permission denied, out of space…)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                unknownRemote:
+                  summary: Unknown destination remote
+                  value:
+                    error: didn't find section in config file ("nosuch")
+                    input:
+                      srcFs: "data:"
+                      srcRemote: hello.txt
+                      dstFs: "nosuch:"
+                      dstRemote: hello.txt
+                    path: operations/copyfile
+                    status: 500
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /operations/movefile:
+    post:
+      operationId: operations_movefile
+      tags:
+        - Operations
+      summary: Move or rename a single file
+      description: |
+        **Moves one file** (copy then delete the source), within a remote or between
+        remotes. Use it to **rename** a file by keeping the same `fs` with a new
+        `dstRemote`. Like `rclone moveto`.
+
+        Uses a server-side move/rename when the backend supports it.
+
+        **CLI:** `rclone moveto data:notes/old.md data:notes/new.md`
+      security:
+        - basicAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - type: object
+                  properties:
+                    srcFs:
+                      $ref: "#/components/schemas/Fs"
+                    srcRemote:
+                      type: string
+                      description: Source file path.
+                    dstFs:
+                      $ref: "#/components/schemas/Fs"
+                    dstRemote:
+                      type: string
+                      description: Destination file path.
+                  required:
+                    - srcFs
+                    - srcRemote
+                    - dstFs
+                    - dstRemote
+                - $ref: "#/components/schemas/SpecialParams"
+            examples:
+              rename:
+                summary: Rename a file
+                value:
+                  srcFs: "data:"
+                  srcRemote: notes/todo.md
+                  dstFs: "data:"
+                  dstRemote: notes/done.md
+              moveToS3:
+                summary: Move a file to MinIO (removes the local copy)
+                value:
+                  srcFs: "data:"
+                  srcRemote: hello.txt
+                  dstFs: "minio:playground"
+                  dstRemote: archive/hello.txt
+      responses:
+        "200":
+          description: "**Moved.** Empty object."
+          content:
+            application/json:
+              schema:
+                type: object
+              examples:
+                done:
+                  summary: Moved
+                  value: {}
+        "202":
+          $ref: "#/components/responses/AsyncAccepted"
+        "400":
+          description: "**Missing parameter.**"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                missing:
+                  summary: Missing dstFs
+                  value:
+                    error: Didn't find key "dstFs" in input
+                    input:
+                      srcFs: "data:"
+                      srcRemote: hello.txt
+                    path: operations/movefile
+                    status: 400
+        "404":
+          description: "**Source file doesn't exist.**"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                notFound:
+                  summary: Source not found
+                  value:
+                    error: object not found
+                    input:
+                      srcFs: "data:"
+                      srcRemote: nope
+                      dstFs: "mem:"
+                      dstRemote: x
+                    path: operations/movefile
+                    status: 404
+        "500":
+          description: "**Move failed** (remote error, permission denied…)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                denied:
+                  summary: Permission denied
+                  value:
+                    error: "open /data/readonly/file.txt: permission denied"
+                    input:
+                      srcFs: "data:"
+                      srcRemote: hello.txt
+                      dstFs: "data:"
+                      dstRemote: readonly/file.txt
+                    path: operations/movefile
+                    status: 500
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /operations/copyurl:
+    post:
+      operationId: operations_copyurl
+      tags:
+        - Operations
+      summary: Download a URL straight to a remote
+      description: |
+        **Fetches a file from an HTTP(S) URL and saves it on a remote**, without storing it
+        on your machine first.
+
+        - `autoFilename: false` (default): saved as `remote` (a file path).
+        - `autoFilename: true`: the name is taken from the URL (`…/VERSION` → `VERSION`)
+          and `remote` is the **folder** to put it in.
+
+        **CLI:** `rclone copyurl https://example.com/file.zip data:downloads/file.zip`
+      security:
+        - basicAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - type: object
+                  properties:
+                    fs:
+                      $ref: "#/components/schemas/Fs"
+                    remote:
+                      type: string
+                      description: Destination file path, or folder when `autoFilename` is true.
+                    url:
+                      type: string
+                      format: uri
+                      description: URL to download.
+                    autoFilename:
+                      type: boolean
+                      default: false
+                      description: Take the file name from the URL.
+                  required:
+                    - fs
+                    - remote
+                    - url
+                - $ref: "#/components/schemas/SpecialParams"
+            examples:
+              named:
+                summary: Save under a chosen name
+                value:
+                  fs: "data:"
+                  remote: downloads/rclone-version.txt
+                  url: https://raw.githubusercontent.com/rclone/rclone/master/VERSION
+              auto:
+                summary: Keep the URL's file name
+                value:
+                  fs: "minio:playground"
+                  remote: downloads
+                  url: https://raw.githubusercontent.com/rclone/rclone/master/VERSION
+                  autoFilename: true
+      responses:
+        "200":
+          description: "**Downloaded and saved.** Empty object."
+          content:
+            application/json:
+              schema:
+                type: object
+              examples:
+                done:
+                  summary: Saved
+                  value: {}
+        "202":
+          $ref: "#/components/responses/AsyncAccepted"
+        "400":
+          description: "**Missing parameter** (`fs`, `remote` or `url`)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                noUrl:
+                  summary: Missing url
+                  value:
+                    error: Didn't find key "url" in input
+                    input:
+                      fs: "data:"
+                      remote: x.txt
+                    path: operations/copyurl
+                    status: 400
+        "500":
+          description: "**Download failed**: URL unreachable, HTTP error from the site, or no file name in the URL with `autoFilename`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                httpError:
+                  summary: Site returned 404
+                  value:
+                    error: "CopyURL failed: 404 Not Found"
+                    input:
+                      fs: "data:"
+                      remote: x.txt
+                      url: https://example.com/missing
+                    path: operations/copyurl
+                    status: 500
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /operations/mkdir:
+    post:
+      operationId: operations_mkdir
+      tags:
+        - Operations
+      summary: Create a folder (or bucket)
+      description: |
+        **Creates a directory**, including missing parents. On bucket-based remotes
+        (S3, B2, GCS…) creating a top-level path creates a **bucket**.
+
+        Creating a folder that already exists is not an error. Note: some remotes (S3,
+        memory) can't store empty folders. The folder appears once a file is put in it.
+
+        **CLI:** `rclone mkdir data:projects/2026`
+      security:
+        - basicAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - type: object
+                  properties:
+                    fs:
+                      $ref: "#/components/schemas/Fs"
+                    remote:
+                      type: string
+                      description: Folder to create inside `fs`.
+                  required:
+                    - fs
+                    - remote
+                - $ref: "#/components/schemas/SpecialParams"
+            examples:
+              folder:
+                summary: Create nested folders
+                value:
+                  fs: "data:"
+                  remote: projects/2026/q1
+              bucket:
+                summary: Create an S3 bucket
+                value:
+                  fs: "minio:"
+                  remote: new-bucket
+      responses:
+        "200":
+          description: "**Created** (or already existed)."
+          content:
+            application/json:
+              schema:
+                type: object
+              examples:
+                done:
+                  summary: Created
+                  value: {}
+        "400":
+          description: "**Missing parameter.** `remote` is required."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                noRemote:
+                  summary: Missing remote
+                  value:
+                    error: Didn't find key "remote" in input
+                    input:
+                      fs: "data:"
+                    path: operations/mkdir
+                    status: 400
+        "500":
+          description: "**Couldn't create it** (permission denied, a file has that name, invalid bucket name…)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                denied:
+                  summary: Permission denied
+                  value:
+                    error: "mkdir /data/readonly/new: permission denied"
+                    input:
+                      fs: "data:"
+                      remote: readonly/new
+                    path: operations/mkdir
+                    status: 500
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /operations/rmdir:
+    post:
+      operationId: operations_rmdir
+      tags:
+        - Operations
+      summary: Remove an empty folder
+      description: |
+        **Removes a directory only if it is empty.** Safe: it refuses to delete anything
+        with files in it. To delete a folder *with* its contents use `operations/purge`.
+
+        **CLI:** `rclone rmdir data:projects/old`
+      security:
+        - basicAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - type: object
+                  properties:
+                    fs:
+                      $ref: "#/components/schemas/Fs"
+                    remote:
+                      type: string
+                      description: Empty folder to remove.
+                  required:
+                    - fs
+                    - remote
+                - $ref: "#/components/schemas/SpecialParams"
+            examples:
+              empty:
+                summary: Remove an empty folder
+                value:
+                  fs: "data:"
+                  remote: projects/2026/q1
+      responses:
+        "200":
+          description: "**Removed.**"
+          content:
+            application/json:
+              schema:
+                type: object
+              examples:
+                done:
+                  summary: Removed
+                  value: {}
+        "400":
+          description: "**Missing parameter.**"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                noRemote:
+                  summary: Missing remote
+                  value:
+                    error: Didn't find key "remote" in input
+                    input:
+                      fs: "data:"
+                    path: operations/rmdir
+                    status: 400
+        "404":
+          description: "**Folder doesn't exist.**"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                notFound:
+                  summary: Not found
+                  value:
+                    error: directory not found
+                    input:
+                      fs: "mem:"
+                      remote: nope
+                    path: operations/rmdir
+                    status: 404
+        "500":
+          description: "**Folder isn't empty** (or another error)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                notEmpty:
+                  summary: Directory not empty
+                  value:
+                    error: "remove /data/photos: directory not empty"
+                    input:
+                      fs: "data:"
+                      remote: photos
+                    path: operations/rmdir
+                    status: 500
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /operations/rmdirs:
+    post:
+      operationId: operations_rmdirs
+      tags:
+        - Operations
+      summary: Remove all empty folders in a tree
+      description: |
+        **Deletes every empty sub-folder** under a path, recursively (folders that become
+        empty are removed too). Files are never deleted. Handy cleanup after a
+        `sync/move`.
+
+        `leaveRoot: true` keeps the starting folder even if it ends up empty.
+
+        **CLI:** `rclone rmdirs data:projects --leave-root`
+      security:
+        - basicAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - type: object
+                  properties:
+                    fs:
+                      $ref: "#/components/schemas/Fs"
+                    remote:
+                      type: string
+                      description: Folder to clean up (`""` for the whole remote).
+                    leaveRoot:
+                      type: boolean
+                      default: false
+                      description: Don't delete `remote` itself.
+                  required:
+                    - fs
+                    - remote
+                - $ref: "#/components/schemas/SpecialParams"
+            examples:
+              keepRoot:
+                summary: Clean up empty folders, keep the root
+                value:
+                  fs: "data:"
+                  remote: projects
+                  leaveRoot: true
+      responses:
+        "200":
+          description: "**Done.** Any empty folders are gone."
+          content:
+            application/json:
+              schema:
+                type: object
+              examples:
+                done:
+                  summary: Done
+                  value: {}
+        "400":
+          description: "**Missing parameter.**"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                noRemote:
+                  summary: Missing remote
+                  value:
+                    error: Didn't find key "remote" in input
+                    input:
+                      fs: "data:"
+                    path: operations/rmdirs
+                    status: 400
+        "500":
+          description: "**Folder doesn't exist** or couldn't be removed (e.g. permission denied)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                notFound:
+                  summary: Folder doesn't exist
+                  value:
+                    error: "failed to remove directories: stat /data/nope: no such file or directory"
+                    input:
+                      fs: "data:"
+                      remote: nope
+                    path: operations/rmdirs
+                    status: 500
+                denied:
+                  summary: Permission denied
+                  value:
+                    error: "remove /data/readonly/empty: permission denied"
+                    input:
+                      fs: "data:"
+                      remote: readonly
+                    path: operations/rmdirs
+                    status: 500
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /operations/purge:
+    post:
+      operationId: operations_purge
+      tags:
+        - Operations
+      summary: Delete a folder and everything in it
+      description: |
+        ⚠️ **Deletes a directory and all of its contents**, recursively. Unlike
+        `operations/delete`, it **ignores filters**: everything goes. On bucket remotes,
+        purging a bucket path deletes the bucket.
+
+        Can take a long time on big trees: consider `_async: true`. Preview with
+        `_config: {"DryRun": true}`.
+
+        **CLI:** `rclone purge data:old-stuff`
+      security:
+        - basicAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - type: object
+                  properties:
+                    fs:
+                      $ref: "#/components/schemas/Fs"
+                    remote:
+                      type: string
+                      description: Folder to delete with its contents.
+                  required:
+                    - fs
+                    - remote
+                - $ref: "#/components/schemas/SpecialParams"
+            examples:
+              purge:
+                summary: Delete a folder and its contents
+                value:
+                  fs: "mem:"
+                  remote: backup
+              dryRun:
+                summary: Dry run (only logs what would be deleted)
+                value:
+                  fs: "data:"
+                  remote: photos
+                  _config:
+                    DryRun: true
+              async:
+                summary: Big tree, in the background
+                value:
+                  fs: "minio:playground"
+                  remote: old-archive
+                  _async: true
+      responses:
+        "200":
+          description: "**Deleted.** With `_async` you get a job ID instead."
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: object
+                  - $ref: "#/components/schemas/AsyncJob"
+              examples:
+                done:
+                  summary: Deleted
+                  value: {}
+                async:
+                  summary: Started in the background
+                  value:
+                    executeId: deb3c96e-331e-4e22-9770-8c4556078aa8
+                    jobid: 21
+        "202":
+          $ref: "#/components/responses/AsyncAccepted"
+        "400":
+          description: "**Missing parameter.**"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                noRemote:
+                  summary: Missing remote
+                  value:
+                    error: Didn't find key "remote" in input
+                    input:
+                      fs: "mem:"
+                    path: operations/purge
+                    status: 400
+        "404":
+          description: "**Folder doesn't exist.**"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                notFound:
+                  summary: Not found
+                  value:
+                    error: "failed to remove directories: directory not found"
+                    input:
+                      fs: "mem:"
+                      remote: backup
+                    path: operations/purge
+                    status: 404
+        "500":
+          description: "**Deletion failed** (permission denied, remote error)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                denied:
+                  summary: Permission denied
+                  value:
+                    error: "remove /data/readonly/a.txt: permission denied"
+                    input:
+                      fs: "data:"
+                      remote: readonly
+                    path: operations/purge
+                    status: 500
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /operations/delete:
+    post:
+      operationId: operations_delete
+      tags:
+        - Operations
+      summary: Delete files in a folder (respects filters)
+      description: |
+        **Deletes the files under a path**, recursively, but **keeps the folder structure**
+        (use `operations/rmdirs` afterwards to remove empty folders).
+
+        Unlike `operations/purge` it **obeys filters**, so you can delete selectively:
+        e.g. only `*.tmp` files, or files older than 30 days (`_filter: {"MinAge": "30d"}`).
+        Without filters it deletes **all** files under `fs`. Try `_config: {"DryRun": true}` first.
+
+        Note: this endpoint has **no `remote` parameter**. Put the path in `fs`
+        (`"data:logs"`).
+
+        **CLI:** `rclone delete data:logs --include "*.tmp"`
+      security:
+        - basicAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - type: object
+                  properties:
+                    fs:
+                      $ref: "#/components/schemas/Fs"
+                  required:
+                    - fs
+                - $ref: "#/components/schemas/SpecialParams"
+            examples:
+              tmpFiles:
+                summary: Delete only *.tmp files
+                value:
+                  fs: "data:"
+                  _filter:
+                    IncludeRule:
+                      - "*.tmp"
+              old:
+                summary: Delete files older than 30 days (flat filter style)
+                value:
+                  fs: "minio:playground/logs"
+                  min_age: 30d
+              dryRun:
+                summary: Preview what would be deleted
+                value:
+                  fs: "data:photos"
+                  _config:
+                    DryRun: true
+              everything:
+                summary: Delete every file in a folder
+                value:
+                  fs: "mem:backup"
+      responses:
+        "200":
+          description: "**Done.** Matching files deleted (nothing matched is also success)."
+          content:
+            application/json:
+              schema:
+                type: object
+              examples:
+                done:
+                  summary: Deleted
+                  value: {}
+        "202":
+          $ref: "#/components/responses/AsyncAccepted"
+        "400":
+          description: "**`fs` missing.**"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                noFs:
+                  summary: Missing fs
+                  value:
+                    error: Didn't find key "fs" in input
+                    input: {}
+                    path: operations/delete
+                    status: 400
+        "404":
+          description: "**Folder doesn't exist.**"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                notFound:
+                  summary: Not found
+                  value:
+                    error: directory not found
+                    input:
+                      fs: "data:nope"
+                    path: operations/delete
+                    status: 404
+        "500":
+          description: "**Some deletions failed.**"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                denied:
+                  summary: Permission denied
+                  value:
+                    error: "remove /data/readonly/a.txt: permission denied"
+                    input:
+                      fs: "data:readonly"
+                    path: operations/delete
+                    status: 500
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /operations/deletefile:
+    post:
+      operationId: operations_deletefile
+      tags:
+        - Operations
+      summary: Delete a single file
+      description: |
+        **Deletes exactly one file.** Fails with 404 if it doesn't exist. Respects
+        `--backup-dir` if configured (the file is moved there instead).
+
+        **CLI:** `rclone deletefile data:notes/old.md`
+      security:
+        - basicAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - type: object
+                  properties:
+                    fs:
+                      $ref: "#/components/schemas/Fs"
+                    remote:
+                      type: string
+                      description: File to delete.
+                  required:
+                    - fs
+                    - remote
+                - $ref: "#/components/schemas/SpecialParams"
+            examples:
+              file:
+                summary: Delete one file
+                value:
+                  fs: "mem:"
+                  remote: backup/hello-copy.txt
+      responses:
+        "200":
+          description: "**Deleted.**"
+          content:
+            application/json:
+              schema:
+                type: object
+              examples:
+                done:
+                  summary: Deleted
+                  value: {}
+        "400":
+          description: "**Missing parameter.**"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                noRemote:
+                  summary: Missing remote
+                  value:
+                    error: Didn't find key "remote" in input
+                    input:
+                      fs: "mem:"
+                    path: operations/deletefile
+                    status: 400
+        "404":
+          description: "**File doesn't exist.**"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                notFound:
+                  summary: Not found
+                  value:
+                    error: object not found
+                    input:
+                      fs: "mem:"
+                      remote: renamed.txt
+                    path: operations/deletefile
+                    status: 404
+        "500":
+          description: "**Deletion failed.**"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                denied:
+                  summary: Permission denied
+                  value:
+                    error: "remove /data/readonly/a.txt: permission denied"
+                    input:
+                      fs: "data:"
+                      remote: readonly/a.txt
+                    path: operations/deletefile
+                    status: 500
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
   /operations/about:
     post:
       operationId: operations_about
       tags:
         - Operations
-      summary: Get remote storage info
-      description: >-
-        Returns storage space information for a remote, including total capacity,
-        used space, free space, and space consumed by trashed items (in bytes).
-        Not all backends support every field — unsupported values may be absent
-        from the response. Useful for monitoring storage quotas.
+      summary: Storage quota / free space of a remote
+      description: |
+        Returns **how much space is used, free and total** on a remote (your Drive quota,
+        a local disk…). Same as `rclone about --json`. Fields the backend doesn't report
+        are left out.
+
+        Not every backend supports it: S3/MinIO and memory don't (they have no quota),
+        and return a 500.
+
+        **CLI:** `rclone about data: --json`
       security:
         - basicAuth: []
       requestBody:
+        required: true
         content:
           application/json:
             schema:
-              type: object
-              properties:
-                fs:
-                  type: string
-                  examples:
-                    - "drive:"
-              required:
-                - fs
+              allOf:
+                - type: object
+                  properties:
+                    fs:
+                      $ref: "#/components/schemas/Fs"
+                  required:
+                    - fs
+                - $ref: "#/components/schemas/SpecialParams"
+            examples:
+              local:
+                summary: Free space of the local data disk
+                value:
+                  fs: "data:"
+              webdav:
+                summary: Quota of a WebDAV server
+                value:
+                  fs: "webdav:"
       responses:
         "200":
-          description: Success.
+          description: |
+            **Usage in bytes.** Possible fields: `total`, `used`, `free`, `trashed` (in
+            trash), `other` (used by other services), `objects` (number of objects).
           content:
             application/json:
               schema:
@@ -4370,682 +5924,105 @@ paths:
                     type: integer
                   trashed:
                     type: integer
-        "400":
-          description: Missing required parameter.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/BadRequestResponse"
-        "403":
-          description: Authentication required.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ForbiddenResponse"
-        "500":
-          description: Error.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-  /operations/mkdir:
-    post:
-      operationId: operations_mkdir
-      tags:
-        - Operations
-      summary: Create a directory
-      description: >-
-        Creates a directory at the specified path on the remote. Parent directories
-        are created automatically if they do not exist. If the directory already
-        exists, this operation succeeds without error.
-      security:
-        - basicAuth: []
-      requestBody:
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                fs:
-                  type: string
-                  examples:
-                    - "drive:"
-                remote:
-                  type: string
-                  examples:
-                    - new-folder
-              required:
-                - fs
-                - remote
-      responses:
-        "200":
-          description: Success.
-          content:
-            application/json:
-              schema:
-                type: object
-                description: "Empty response on success."
-        "400":
-          description: Missing required parameter.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/BadRequestResponse"
-        "403":
-          description: Authentication required.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ForbiddenResponse"
-        "500":
-          description: Error.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-  /operations/rmdir:
-    post:
-      operationId: operations_rmdir
-      tags:
-        - Operations
-      summary: Remove an empty directory
-      description: >-
-        Removes a single empty directory. This will fail with an error if the
-        directory contains any files or subdirectories. Use operations/purge
-        instead if you need to remove a directory and all its contents, or
-        operations/rmdirs to clean up empty directories recursively.
-      security:
-        - basicAuth: []
-      requestBody:
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                fs:
-                  type: string
-                remote:
-                  type: string
-              required:
-                - fs
-                - remote
-      responses:
-        "200":
-          description: Success.
-          content:
-            application/json:
-              schema:
-                type: object
-                description: "Empty response on success."
-        "400":
-          description: Missing required parameter.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/BadRequestResponse"
-        "403":
-          description: Authentication required.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ForbiddenResponse"
-        "500":
-          description: Error.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-  /operations/rmdirs:
-    post:
-      operationId: operations_rmdirs
-      tags:
-        - Operations
-      summary: Remove empty directories recursively
-      description: >-
-        Recursively removes all empty directories under the specified path. Useful
-        for cleaning up leftover empty folders after deleting or moving files. Set
-        leaveRoot to true to keep the top-level directory itself while removing
-        empty subdirectories beneath it.
-      security:
-        - basicAuth: []
-      requestBody:
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                fs:
-                  type: string
-                remote:
-                  type: string
-                leaveRoot:
-                  type: boolean
-                  default: false
-              required:
-                - fs
-                - remote
-      responses:
-        "200":
-          description: Success.
-          content:
-            application/json:
-              schema:
-                type: object
-                description: "Empty response on success."
-        "400":
-          description: Missing required parameter.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/BadRequestResponse"
-        "403":
-          description: Authentication required.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ForbiddenResponse"
-        "500":
-          description: Error.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-  /operations/purge:
-    post:
-      operationId: operations_purge
-      tags:
-        - Operations
-      summary: Remove directory and all contents
-      description: >-
-        Recursively deletes a directory and all of its contents, including files
-        and subdirectories. WARNING: This is a destructive operation that cannot
-        be undone (unless the backend supports a trash/recycle bin). Double-check
-        the path before calling this endpoint.
-      security:
-        - basicAuth: []
-      requestBody:
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                fs:
-                  type: string
-                remote:
-                  type: string
-              required:
-                - fs
-      responses:
-        "200":
-          description: Success.
-          content:
-            application/json:
-              schema:
-                type: object
-                description: "Empty response on success."
-        "400":
-          description: Missing required parameter.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/BadRequestResponse"
-        "403":
-          description: Authentication required.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ForbiddenResponse"
-        "500":
-          description: Error.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-  /operations/copyfile:
-    post:
-      operationId: operations_copyfile
-      tags:
-        - Operations
-      summary: Copy a single file
-      description: >-
-        Copies a single file from one location to another, which can be on the
-        same remote or across different remotes. The source file is not modified.
-        If the destination file already exists, it will be overwritten. For copying
-        entire directories, use sync/copy instead.
-      security:
-        - basicAuth: []
-      requestBody:
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                srcFs:
-                  type: string
-                  examples:
-                    - "drive:"
-                srcRemote:
-                  type: string
-                  examples:
-                    - file.txt
-                dstFs:
-                  type: string
-                  examples:
-                    - s3:bucket
-                dstRemote:
-                  type: string
-                  examples:
-                    - backup/file.txt
-              required:
-                - srcFs
-                - srcRemote
-                - dstFs
-                - dstRemote
-      responses:
-        "200":
-          description: Success.
-          content:
-            application/json:
-              schema:
-                type: object
-                description: "Empty response on success."
-        "400":
-          description: Missing required parameter.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/BadRequestResponse"
-        "403":
-          description: Authentication required.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ForbiddenResponse"
-        "500":
-          description: Error.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-  /operations/movefile:
-    post:
-      operationId: operations_movefile
-      tags:
-        - Operations
-      summary: Move a single file
-      description: >-
-        Moves a single file from one location to another by copying it to the
-        destination and then deleting the source. Works across different remotes.
-        If the destination file already exists, it will be overwritten. The source
-        file is only deleted after a successful copy.
-      security:
-        - basicAuth: []
-      requestBody:
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                srcFs:
-                  type: string
-                srcRemote:
-                  type: string
-                dstFs:
-                  type: string
-                dstRemote:
-                  type: string
-              required:
-                - srcFs
-                - srcRemote
-                - dstFs
-                - dstRemote
-      responses:
-        "200":
-          description: Success.
-          content:
-            application/json:
-              schema:
-                type: object
-                description: "Empty response on success."
-        "400":
-          description: Missing required parameter.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/BadRequestResponse"
-        "403":
-          description: Authentication required.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ForbiddenResponse"
-        "500":
-          description: Error.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-  /operations/copyurl:
-    post:
-      operationId: operations_copyurl
-      tags:
-        - Operations
-      summary: Copy a URL to a remote
-      description: >-
-        Downloads a file from a public URL and saves it directly to a remote,
-        without needing to download it locally first. Set autoFilename to true
-        to automatically use the filename from the URL or Content-Disposition
-        header. Useful for saving web resources directly to cloud storage.
-      security:
-        - basicAuth: []
-      requestBody:
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                fs:
-                  type: string
-                remote:
-                  type: string
-                url:
-                  type: string
-                  examples:
-                    - https://example.com/file.zip
-                autoFilename:
-                  type: boolean
-                  default: false
-              required:
-                - fs
-                - remote
-                - url
-      responses:
-        "200":
-          description: Success.
-          content:
-            application/json:
-              schema:
-                type: object
-                description: "Empty response on success."
-        "400":
-          description: Missing required parameter.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/BadRequestResponse"
-        "403":
-          description: Authentication required.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ForbiddenResponse"
-        "500":
-          description: Error.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-  /operations/delete:
-    post:
-      operationId: operations_delete
-      tags:
-        - Operations
-      summary: Delete files in a remote
-      description: >-
-        Removes all files within the specified path, but leaves the directory
-        structure intact. WARNING: This is a destructive operation that permanently
-        deletes files. To remove directories as well, use operations/purge. To
-        delete a single specific file, use operations/deletefile instead.
-      security:
-        - basicAuth: []
-      requestBody:
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                fs:
-                  type: string
-                  examples:
-                    - drive:temp
-              required:
-                - fs
-      responses:
-        "200":
-          description: Success.
-          content:
-            application/json:
-              schema:
-                type: object
-                description: "Empty response on success."
-        "400":
-          description: Missing required parameter.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/BadRequestResponse"
-        "403":
-          description: Authentication required.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ForbiddenResponse"
-        "500":
-          description: Error.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-  /operations/deletefile:
-    post:
-      operationId: operations_deletefile
-      tags:
-        - Operations
-      summary: Delete a single file
-      description: >-
-        Deletes a single specific file from a remote. Returns an error if the file
-        does not exist. This is the safest way to delete files since it targets
-        exactly one file, unlike operations/delete which removes all files in
-        a path.
-      security:
-        - basicAuth: []
-      requestBody:
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                fs:
-                  type: string
-                remote:
-                  type: string
-              required:
-                - fs
-                - remote
-      responses:
-        "200":
-          description: Success.
-          content:
-            application/json:
-              schema:
-                type: object
-                description: "Empty response on success."
-        "400":
-          description: Missing required parameter.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/BadRequestResponse"
-        "403":
-          description: Authentication required.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ForbiddenResponse"
-        "500":
-          description: Error.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-  /operations/cleanup:
-    post:
-      operationId: operations_cleanup
-      tags:
-        - Operations
-      summary: Clean up remote trash
-      description: >-
-        Permanently removes trashed files and old versions from a remote, if the
-        backend supports it (e.g., Google Drive trash, S3 versioned objects). This
-        frees up storage space that trashed items were consuming. Not all backends
-        support this operation — check operations/fsinfo to see if cleanup is available.
-      security:
-        - basicAuth: []
-      requestBody:
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                fs:
-                  type: string
-                  examples:
-                    - "drive:"
-              required:
-                - fs
-      responses:
-        "200":
-          description: Success.
-          content:
-            application/json:
-              schema:
-                type: object
-                description: "Empty response on success."
-        "400":
-          description: Missing required parameter.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/BadRequestResponse"
-        "403":
-          description: Authentication required.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ForbiddenResponse"
-        "500":
-          description: Error.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-  /operations/fsinfo:
-    post:
-      operationId: operations_fsinfo
-      tags:
-        - Operations
-      summary: Get remote filesystem info
-      description: >-
-        Returns detailed information about a remote's capabilities, including
-        supported features, available hash types, and metadata support. Use this
-        to programmatically check what operations a remote supports before
-        attempting them.
-      security:
-        - basicAuth: []
-      requestBody:
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                fs:
-                  type: string
-                  examples:
-                    - "drive:"
-              required:
-                - fs
-      responses:
-        "200":
-          description: Success.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  Features:
-                    type: object
-                    description: "Map of feature names to boolean availability."
-                    additionalProperties:
-                      type: boolean
-                  Hashes:
-                    type: array
-                    items:
-                      type: string
-                    examples: ["md5", "sha1", "crc32", "sha256"]
-                  Name:
-                    type: string
-                    description: "Name of the remote as created."
-                    examples:
-                      - "local"
-                  Precision:
+                  other:
                     type: integer
-                    description: "Precision of timestamps in nanoseconds."
-                  Root:
-                    type: string
-                    description: "Root path of the remote."
-                    examples:
-                      - "/"
-                  String:
-                    type: string
-                    description: "Human-readable description of the remote."
-                  MetadataInfo:
-                    type: object
-                    nullable: true
+                  objects:
+                    type: integer
+              examples:
+                local:
+                  summary: Local disk
+                  value:
+                    free: 63220539392
+                    total: 270553174016
+                    used: 10589982720
+                drive:
+                  summary: Google Drive
+                  value:
+                    total: 16106127360
+                    used: 7204761210
+                    trashed: 102400
+                    other: 1220512343
+                    free: 7680751407
         "400":
-          description: Missing required parameter.
+          description: "**`fs` missing.**"
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/BadRequestResponse"
-        "403":
-          description: Authentication required.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ForbiddenResponse"
+                $ref: "#/components/schemas/RcError"
+              examples:
+                noFs:
+                  summary: Missing fs
+                  value:
+                    error: Didn't find key "fs" in input
+                    input: {}
+                    path: operations/about
+                    status: 400
         "500":
-          description: Error.
+          description: "**Not supported by this backend** (S3, memory…) or another error."
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ErrorResponse"
+                $ref: "#/components/schemas/RcError"
+              examples:
+                unsupported:
+                  summary: Backend has no quota info
+                  value:
+                    error: Memory root '' doesn't support about
+                    input:
+                      fs: "mem:"
+                    path: operations/about
+                    status: 500
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
   /operations/size:
     post:
       operationId: operations_size
       tags:
         - Operations
-      summary: Get total size of a remote
-      description: >-
-        Calculates the total number of files and total size in bytes for a remote
-        path. This may take a while for large directories as it needs to walk the
-        entire directory tree. Consider using _async=true for large remotes.
+      summary: Total size and number of files
+      description: |
+        **Counts the files and adds up their sizes** under a path, recursively. Respects
+        filters, e.g. total size of all `*.jpg`.
+
+        Can be slow on huge trees (it lists everything); consider `_async: true`.
+
+        **CLI:** `rclone size data:photos --json`
       security:
         - basicAuth: []
       requestBody:
+        required: true
         content:
           application/json:
             schema:
-              type: object
-              properties:
-                fs:
-                  type: string
-                  examples:
-                    - drive:documents
-              required:
-                - fs
+              allOf:
+                - type: object
+                  properties:
+                    fs:
+                      $ref: "#/components/schemas/Fs"
+                  required:
+                    - fs
+                - $ref: "#/components/schemas/SpecialParams"
+            examples:
+              all:
+                summary: Size of the whole remote
+                value:
+                  fs: "data:"
+              filtered:
+                summary: Size of all images only
+                value:
+                  fs: "data:"
+                  _filter:
+                    IncludeRule:
+                      - "*.jpg"
+                      - "*.png"
       responses:
         "200":
-          description: Success.
+          description: |
+            **Totals.** `count` = number of files, `bytes` = total size, `sizeless` =
+            files whose size is unknown (e.g. Google Docs) and so not counted in `bytes`.
           content:
             application/json:
               schema:
@@ -5057,133 +6034,281 @@ paths:
                     type: integer
                   sizeless:
                     type: integer
-                    description: "Number of files with unknown size."
               examples:
-                - count: 42
-                  bytes: 104857600
-                  sizeless: 0
+                size:
+                  summary: Size
+                  value:
+                    bytes: 3102
+                    count: 4
+                    sizeless: 0
         "400":
-          description: Missing required parameter.
+          description: "**`fs` missing.**"
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/BadRequestResponse"
-        "403":
-          description: Authentication required.
+                $ref: "#/components/schemas/RcError"
+              examples:
+                noFs:
+                  summary: Missing fs
+                  value:
+                    error: Didn't find key "fs" in input
+                    input: {}
+                    path: operations/size
+                    status: 400
+        "404":
+          description: "**Path doesn't exist.**"
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ForbiddenResponse"
+                $ref: "#/components/schemas/RcError"
+              examples:
+                notFound:
+                  summary: Not found
+                  value:
+                    error: directory not found
+                    input:
+                      fs: "data:nope"
+                    path: operations/size
+                    status: 404
         "500":
-          description: Error.
+          description: "**Remote error.**"
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ErrorResponse"
-  /operations/publiclink:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                unknownRemote:
+                  summary: Unknown remote
+                  value:
+                    error: didn't find section in config file ("nosuch")
+                    input:
+                      fs: "nosuch:"
+                    path: operations/size
+                    status: 500
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /operations/fsinfo:
     post:
-      operationId: operations_publiclink
+      operationId: operations_fsinfo
       tags:
         - Operations
-      summary: Create a public link
-      description: >-
-        Creates a publicly shareable link to a file or directory on the remote.
-        Only works with backends that support public links (e.g., Google Drive,
-        Dropbox). Set unlink to true to remove an existing public link. Optionally
-        set an expiry duration for time-limited sharing.
+      summary: What a remote can do (features, hashes, precision)
+      description: |
+        Returns **capabilities of a remote**: which optional features it supports
+        (server-side copy/move, public links, about, empty folders, metadata…), which hash
+        types it has, timestamp precision, and its metadata keys.
+
+        Use it to decide what to offer in a UI, e.g. hide "Get link" when `PublicLink` is
+        false, or pick a hash type for `operations/check`.
+
+        This has no CLI command; locally use `rclone rc --loopback operations/fsinfo fs=remote:`.
       security:
         - basicAuth: []
       requestBody:
+        required: true
         content:
           application/json:
             schema:
-              type: object
-              properties:
-                fs:
-                  type: string
-                remote:
-                  type: string
-                unlink:
-                  type: boolean
-                  default: false
-                expire:
-                  type: string
-                  examples:
-                    - 24h
-              required:
-                - fs
-                - remote
+              allOf:
+                - type: object
+                  properties:
+                    fs:
+                      $ref: "#/components/schemas/Fs"
+                  required:
+                    - fs
+                - $ref: "#/components/schemas/SpecialParams"
+            examples:
+              local:
+                summary: Local disk
+                value:
+                  fs: "data:"
+              s3:
+                summary: MinIO / S3
+                value:
+                  fs: "minio:"
       responses:
         "200":
-          description: Success.
+          description: |
+            **Remote information.**
+
+            | Field | Meaning |
+            |---|---|
+            | `Name` | Remote name (or backend for local paths) |
+            | `Root` | Path the remote was created with |
+            | `String` | How it appears in logs |
+            | `Precision` | Mod-time precision in nanoseconds (`1` = ns, `1000000000` = 1 s, `3153600000000000000` = not supported) |
+            | `Hashes` | Supported hash types, best first |
+            | `Features` | Map of feature name → `true`/`false` |
+            | `MetadataInfo` | System metadata keys with help, type and example (`null` if none) |
           content:
             application/json:
               schema:
                 type: object
                 properties:
-                  url:
+                  Name:
                     type: string
-                    examples:
-                      - "https://drive.google.com/file/d/..."
+                  Root:
+                    type: string
+                  String:
+                    type: string
+                  Precision:
+                    type: integer
+                  Hashes:
+                    type: array
+                    items:
+                      type: string
+                  Features:
+                    type: object
+                    additionalProperties:
+                      type: boolean
+                  MetadataInfo:
+                    type:
+                      - object
+                      - "null"
               examples:
-                - url: https://drive.google.com/file/d/...
+                local:
+                  summary: Local disk (Features trimmed)
+                  value:
+                    Name: local
+                    Root: /data
+                    String: Local file system at /data
+                    Precision: 1
+                    Hashes: [md5, sha1, whirlpool, crc32, sha256, sha512, blake3, xxh3, xxh128, crc32c, dropbox, hidrive, mailru, quickxor]
+                    Features:
+                      About: true
+                      BucketBased: false
+                      CanHaveEmptyDirectories: true
+                      CleanUp: false
+                      Copy: false
+                      DirMove: true
+                      IsLocal: true
+                      Move: true
+                      PublicLink: false
+                      Purge: false
+                      PutStream: true
+                      ReadMetadata: true
+                      SetTier: false
+                      SlowHash: true
+                      UserMetadata: true
+                      WriteMetadata: true
+                    MetadataInfo:
+                      Help: "Depending on which OS is in use the local backend may return only some\nof the system metadata..."
+                      System:
+                        mode:
+                          Help: File type and mode
+                          Type: octal, unix style
+                          Example: "0100664"
+                        mtime:
+                          Help: Time of last modification
+                          Type: RFC 3339
+                          Example: "2006-01-02T15:04:05.999999999Z07:00"
         "400":
-          description: Missing required parameter.
+          description: "**`fs` missing.**"
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/BadRequestResponse"
-        "403":
-          description: Authentication required.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ForbiddenResponse"
+                $ref: "#/components/schemas/RcError"
+              examples:
+                noFs:
+                  summary: Missing fs
+                  value:
+                    error: Didn't find key "fs" in input
+                    input: {}
+                    path: operations/fsinfo
+                    status: 400
         "500":
-          description: Error.
+          description: "**Remote can't be created** (unknown name, bad config)."
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ErrorResponse"
+                $ref: "#/components/schemas/RcError"
+              examples:
+                unknownRemote:
+                  summary: Unknown remote
+                  value:
+                    error: didn't find section in config file ("nosuch")
+                    input:
+                      fs: "nosuch:"
+                    path: operations/fsinfo
+                    status: 500
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
   /operations/hashsum:
     post:
       operationId: operations_hashsum
       tags:
         - Operations
-      summary: Calculate hash sums
-      description: >-
-        Calculates hash checksums for all files in the specified path. Supported
-        hash types depend on the backend (e.g., MD5, SHA-1, SHA-256). Set download
-        to true to hash by downloading file content when the backend does not
-        natively provide hashes. Use base64 for base64-encoded output.
+      summary: Checksums of all files (md5sum-style)
+      description: |
+        Produces a **checksum list for every file** under a path, in the same format as
+        `md5sum` / `sha1sum` (`<hash>  <path>`). Respects filters.
+
+        - `hashType`: `md5`, `sha1`, `sha256`, `crc32`, `dropbox`, `quickxor`, `whirlpool`,
+          `xxh3`, `blake3`… (see `operations/fsinfo` → `Hashes` for what a remote supports).
+        - `download: true`: compute the hash by downloading the data when the remote doesn't
+          store that hash type (slow, uses bandwidth).
+        - `base64: true`: base64 instead of hex.
+        - `fs` may point at a single file.
+
+        To *verify* files against a SUM file use `operations/check` with `checkFileHash`.
+
+        **CLI:** `rclone hashsum md5 data:`
       security:
         - basicAuth: []
       requestBody:
+        required: true
         content:
           application/json:
             schema:
-              type: object
-              properties:
-                fs:
-                  type: string
-                hashType:
-                  type: string
-                  enum:
-                    - MD5
-                    - SHA-1
-                    - SHA-256
-                download:
-                  type: boolean
-                  default: false
-                base64:
-                  type: boolean
-                  default: false
-              required:
-                - fs
-                - hashType
+              allOf:
+                - type: object
+                  properties:
+                    fs:
+                      $ref: "#/components/schemas/Fs"
+                    hashType:
+                      type: string
+                      description: Hash algorithm.
+                      examples:
+                        - md5
+                    download:
+                      type: boolean
+                      default: false
+                      description: Download files to compute hashes the remote doesn't store.
+                    base64:
+                      type: boolean
+                      default: false
+                      description: Output base64 instead of hex.
+                  required:
+                    - fs
+                    - hashType
+                - $ref: "#/components/schemas/SpecialParams"
+            examples:
+              md5:
+                summary: MD5 of every file
+                value:
+                  fs: "data:"
+                  hashType: md5
+              sha1b64:
+                summary: SHA-1 in base64
+                value:
+                  fs: "data:photos"
+                  hashType: sha1
+                  base64: true
+              download:
+                summary: Force by downloading (remote lacks this hash)
+                value:
+                  fs: "minio:playground"
+                  hashType: sha256
+                  download: true
       responses:
         "200":
-          description: Success.
+          description: "**Hash lines** (`<hash>  <path>`, unordered) and the `hashType` used."
           content:
             application/json:
               schema:
@@ -5191,66 +6316,138 @@ paths:
                 properties:
                   hashType:
                     type: string
-                    examples:
-                      - "md5"
                   hashsum:
                     type: array
                     items:
                       type: string
+              examples:
+                md5:
+                  summary: MD5 list
+                  value:
+                    hashType: md5
+                    hashsum:
+                      - "7b95d60a17249559bd7f6845f8270823  notes/todo.md"
+                      - "854a495dc7b0be1b1d1e6ac335b323ec  photos/dog.jpg"
+                      - "65b94bba501970ff6faa71661f1bd3d3  hello.txt"
+                      - "a70e716777263674ade05f9a8daaba5d  photos/cat.jpg"
+                base64:
+                  summary: SHA-1, base64
+                  value:
+                    hashType: sha1
+                    hashsum:
+                      - "akoyA3bH_oc8VNhQlm0wNKkfhnE=  dog.jpg"
+                      - "MTP7usYXqtCHL8q55Ex1YE-9zck=  cat.jpg"
         "400":
-          description: Missing required parameter.
+          description: "**Missing parameter** (`fs` or `hashType`)."
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/BadRequestResponse"
-        "403":
-          description: Authentication required.
+                $ref: "#/components/schemas/RcError"
+              examples:
+                noHash:
+                  summary: Missing hashType
+                  value:
+                    error: Didn't find key "hashType" in input
+                    input:
+                      fs: "data:"
+                    path: operations/hashsum
+                    status: 400
+        "404":
+          description: "**Path doesn't exist.**"
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ForbiddenResponse"
+                $ref: "#/components/schemas/RcError"
+              examples:
+                notFound:
+                  summary: Not found
+                  value:
+                    error: directory not found
+                    input:
+                      fs: "data:nope"
+                      hashType: md5
+                    path: operations/hashsum
+                    status: 404
         "500":
-          description: Error.
+          description: "**Unknown hash type** or remote error."
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ErrorResponse"
+                $ref: "#/components/schemas/RcError"
+              examples:
+                badHash:
+                  summary: Unknown hash type
+                  value:
+                    error: unknown hash type "nope"
+                    input:
+                      fs: "data:"
+                      hashType: nope
+                    path: operations/hashsum
+                    status: 500
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
   /operations/hashsumfile:
     post:
       operationId: operations_hashsumfile
       tags:
         - Operations
-      summary: Calculate hash for a file
-      description: >-
-        Calculates the hash checksum for a single file. Faster than operations/hashsum
-        when you only need to verify one file. Set download to true if the backend
-        does not natively provide hashes and you want rclone to download the file
-        content to compute the hash locally.
+      summary: Checksum of one file
+      description: |
+        Returns the **hash of a single file**. Same options as `operations/hashsum`
+        (`download`, `base64`).
+
+        **CLI:** `rclone hashsum md5 data:hello.txt`
       security:
         - basicAuth: []
       requestBody:
+        required: true
         content:
           application/json:
             schema:
-              type: object
-              properties:
-                fs:
-                  type: string
-                remote:
-                  type: string
-                hashType:
-                  type: string
-                download:
-                  type: boolean
-                base64:
-                  type: boolean
-              required:
-                - fs
-                - remote
-                - hashType
+              allOf:
+                - type: object
+                  properties:
+                    fs:
+                      $ref: "#/components/schemas/Fs"
+                    remote:
+                      type: string
+                      description: File path.
+                    hashType:
+                      type: string
+                      description: Hash algorithm.
+                    download:
+                      type: boolean
+                      default: false
+                      description: Download the file to compute the hash.
+                    base64:
+                      type: boolean
+                      default: false
+                      description: Output base64 instead of hex.
+                  required:
+                    - fs
+                    - remote
+                    - hashType
+                - $ref: "#/components/schemas/SpecialParams"
+            examples:
+              md5:
+                summary: MD5 of a file
+                value:
+                  fs: "data:"
+                  remote: hello.txt
+                  hashType: md5
+              sha256b64:
+                summary: SHA-256, base64
+                value:
+                  fs: "data:"
+                  remote: photos/cat.jpg
+                  hashType: sha256
+                  base64: true
       responses:
         "200":
-          description: Success.
+          description: "**The hash** and the `hashType` used."
           content:
             application/json:
               schema:
@@ -5260,291 +6457,846 @@ paths:
                     type: string
                   hashType:
                     type: string
-                    examples:
-                      - "md5"
+              examples:
+                md5:
+                  summary: MD5
+                  value:
+                    hash: 65b94bba501970ff6faa71661f1bd3d3
+                    hashType: md5
         "400":
-          description: Missing required parameter.
+          description: "**Missing parameter.**"
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/BadRequestResponse"
-        "403":
-          description: Authentication required.
+                $ref: "#/components/schemas/RcError"
+              examples:
+                noHash:
+                  summary: Missing hashType
+                  value:
+                    error: Didn't find key "hashType" in input
+                    input:
+                      fs: "data:"
+                      remote: hello.txt
+                    path: operations/hashsumfile
+                    status: 400
+        "404":
+          description: "**File doesn't exist.**"
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ForbiddenResponse"
+                $ref: "#/components/schemas/RcError"
+              examples:
+                notFound:
+                  summary: Not found
+                  value:
+                    error: object not found
+                    input:
+                      fs: "data:"
+                      hashType: md5
+                      remote: nope.txt
+                    path: operations/hashsumfile
+                    status: 404
         "500":
-          description: Error.
+          description: "**Unknown or unsupported hash type**, or remote error."
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ErrorResponse"
+                $ref: "#/components/schemas/RcError"
+              examples:
+                badHash:
+                  summary: Unknown hash type
+                  value:
+                    error: unknown hash type "nope"
+                    input:
+                      fs: "data:"
+                      hashType: nope
+                      remote: hello.txt
+                    path: operations/hashsumfile
+                    status: 500
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
   /operations/check:
     post:
       operationId: operations_check
       tags:
         - Operations
-      summary: Check files between remotes
-      description: >-
-        Compares files between a source and destination remote to find differences.
-        Reports files that are missing on either side, files that differ, and files
-        that match. Use the boolean flags to control which categories are included
-        in the output. Set oneWay to true to only check source against destination.
-        Useful for verifying backup integrity.
+      summary: Compare two locations (verify a backup)
+      description: |
+        **Checks that source and destination contain the same files**, comparing sizes and
+        hashes, without changing anything. The go-to endpoint to verify a backup.
+
+        - `oneWay: true`: only check that every source file exists and matches on the
+          destination (extra destination files are fine).
+        - `download: true`: compare the actual bytes when the remotes have no common hash.
+        - `_config: {"SizeOnly": true}`: quick check comparing sizes only.
+        - **SUM file mode:** set `checkFileHash` + `checkFileFs` + `checkFileRemote` to verify
+          `dstFs` against an `md5sum`-style file. `srcFs` is not used then.
+
+        Report lists: `missingOnSrc`, `missingOnDst`, `differ`, `error` are returned by
+        default; `match` and `combined` only when requested.
+
+        A mismatch is **not** an HTTP error: you get 200 with `success: false`.
+
+        **CLI:** `rclone check data: minio:playground`
       security:
         - basicAuth: []
       requestBody:
+        required: true
         content:
           application/json:
             schema:
-              type: object
-              properties:
-                srcFs:
-                  type: string
-                dstFs:
-                  type: string
-                download:
-                  type: boolean
-                oneWay:
-                  type: boolean
-                combined:
-                  type: boolean
-                missingOnSrc:
-                  type: boolean
-                missingOnDst:
-                  type: boolean
-                match:
-                  type: boolean
-                differ:
-                  type: boolean
-                error:
-                  type: boolean
-              required:
-                - srcFs
-                - dstFs
+              allOf:
+                - type: object
+                  properties:
+                    srcFs:
+                      $ref: "#/components/schemas/Fs"
+                    dstFs:
+                      $ref: "#/components/schemas/Fs"
+                    oneWay:
+                      type: boolean
+                      default: false
+                      description: Only check source files exist and match on the destination.
+                    download:
+                      type: boolean
+                      default: false
+                      description: Compare by downloading both sides.
+                    checkFileHash:
+                      type: string
+                      description: Hash type of the SUM file (enables SUM file mode).
+                    checkFileFs:
+                      type: string
+                      description: Remote holding the SUM file.
+                    checkFileRemote:
+                      type: string
+                      description: Path of the SUM file.
+                    combined:
+                      type: boolean
+                      default: false
+                      description: Return a combined report (`+ - * = !` prefixes).
+                    missingOnSrc:
+                      type: boolean
+                      default: true
+                      description: Report files missing on the source.
+                    missingOnDst:
+                      type: boolean
+                      default: true
+                      description: Report files missing on the destination.
+                    match:
+                      type: boolean
+                      default: false
+                      description: Report matching files.
+                    differ:
+                      type: boolean
+                      default: true
+                      description: Report differing files.
+                    error:
+                      type: boolean
+                      default: true
+                      description: Report files that couldn't be checked.
+                  required:
+                    - dstFs
+                - $ref: "#/components/schemas/SpecialParams"
+            examples:
+              backup:
+                summary: Verify a backup
+                value:
+                  srcFs: "data:"
+                  dstFs: "mem:backup"
+              combined:
+                summary: Full combined report
+                value:
+                  srcFs: "data:"
+                  dstFs: "minio:playground"
+                  combined: true
+                  match: true
+              oneWay:
+                summary: Every source file must exist on the destination
+                value:
+                  srcFs: "data:photos"
+                  dstFs: "minio:playground/photos"
+                  oneWay: true
+              sizeOnly:
+                summary: Quick size-only check
+                value:
+                  srcFs: "data:"
+                  dstFs: "webdav:"
+                  _config:
+                    SizeOnly: true
+              sumFile:
+                summary: Verify against an MD5SUMS file
+                value:
+                  dstFs: "data:"
+                  checkFileHash: md5
+                  checkFileFs: "data:"
+                  checkFileRemote: MD5SUMS
       responses:
         "200":
-          description: Success.
+          description: |
+            **Check finished.** `success` is `true` only if everything matched; `status`
+            is `OK` or e.g. `7 differences found`. `hashType` is the hash used (absent for a
+            size-only/download check). Lists contain file paths.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - type: object
+                    properties:
+                      success:
+                        type: boolean
+                      status:
+                        type: string
+                      hashType:
+                        type: string
+                  - $ref: "#/components/schemas/ReportResult"
+              examples:
+                identical:
+                  summary: Everything matches
+                  value:
+                    differ: []
+                    error: []
+                    hashType: md5
+                    missingOnDst: []
+                    missingOnSrc: []
+                    status: OK
+                    success: true
+                differences:
+                  summary: Differences found, combined report
+                  value:
+                    combined:
+                      - "- VERSION"
+                      - "+ hello.txt"
+                      - "+ notes/todo.md"
+                      - "- robots.txt"
+                      - "+ photos/cat.jpg"
+                    differ: []
+                    error: []
+                    hashType: md5
+                    match: []
+                    missingOnDst:
+                      - hello.txt
+                      - notes/todo.md
+                      - photos/cat.jpg
+                    missingOnSrc:
+                      - VERSION
+                      - robots.txt
+                    status: 5 differences found
+                    success: false
+                missingFolder:
+                  summary: A side doesn't exist (still HTTP 200)
+                  description: The error is reported in `status`, not as an HTTP error.
+                  value:
+                    differ: []
+                    error: []
+                    hashType: md5
+                    missingOnDst: []
+                    missingOnSrc: []
+                    status: directory not found
+                    success: false
+                oneWay:
+                  summary: One-way check, files missing on destination
+                  value:
+                    differ: []
+                    error: []
+                    hashType: md5
+                    missingOnDst:
+                      - cat.jpg
+                      - dog.jpg
+                    missingOnSrc: []
+                    status: 2 differences found
+                    success: false
+        "202":
+          $ref: "#/components/responses/AsyncAccepted"
+        "400":
+          description: "**Missing parameter** (`dstFs`, or `srcFs` when not using a SUM file)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                noDst:
+                  summary: Missing dstFs
+                  value:
+                    error: Didn't find key "dstFs" in input
+                    input:
+                      srcFs: "data:"
+                    path: operations/check
+                    status: 400
+        "500":
+          description: "**Check couldn't run** (unknown remote, no common hash and no `download`…)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                unknownRemote:
+                  summary: Unknown remote
+                  value:
+                    error: didn't find section in config file ("nosuch")
+                    input:
+                      srcFs: "data:"
+                      dstFs: "nosuch:"
+                    path: operations/check
+                    status: 500
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /operations/publiclink:
+    post:
+      operationId: operations_publiclink
+      tags:
+        - Operations
+      summary: Create or remove a public share link
+      description: |
+        **Creates (or removes) a public URL** for a file or folder on remotes that support
+        sharing: Google Drive, Dropbox, OneDrive, Box, pCloud, S3 (pre-signed URL), MEGA…
+        Check `operations/fsinfo` → `Features.PublicLink`.
+
+        - `expire`: link lifetime, e.g. `"1d"` (support depends on the backend; S3
+          pre-signed URLs max out at 7 days).
+        - `unlink: true`: remove an existing link instead.
+
+        **CLI:** `rclone link minio:playground/hello.txt --expire 1h`
+      security:
+        - basicAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - type: object
+                  properties:
+                    fs:
+                      $ref: "#/components/schemas/Fs"
+                    remote:
+                      type: string
+                      description: File or folder to share.
+                    expire:
+                      type: string
+                      description: Link lifetime, e.g. `1h`, `7d`.
+                    unlink:
+                      type: boolean
+                      default: false
+                      description: Remove the link instead of creating it.
+                  required:
+                    - fs
+                    - remote
+                - $ref: "#/components/schemas/SpecialParams"
+            examples:
+              s3:
+                summary: Pre-signed S3 URL valid 1 hour
+                value:
+                  fs: "minio:playground"
+                  remote: hello.txt
+                  expire: 1h
+              unlink:
+                summary: Remove a share link
+                value:
+                  fs: "gdrive:"
+                  remote: Shared/report.pdf
+                  unlink: true
+      responses:
+        "200":
+          description: "**Link created**: `url` is the shareable link."
           content:
             application/json:
               schema:
                 type: object
                 properties:
-                  success:
-                    type: boolean
-                  status:
+                  url:
                     type: string
-                    examples:
-                      - "OK"
-                  hashType:
-                    type: string
-                  combined:
-                    type: array
-                    items:
-                      type: string
-                  missingOnSrc:
-                    type: array
-                    items:
-                      type: string
-                  missingOnDst:
-                    type: array
-                    items:
-                      type: string
-                  match:
-                    type: array
-                    items:
-                      type: string
-                  differ:
-                    type: array
-                    items:
-                      type: string
-                  error:
-                    type: array
-                    items:
-                      type: string
+              examples:
+                s3:
+                  summary: S3 pre-signed URL
+                  value:
+                    url: "http://minio:9000/playground/hello.txt?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=minioadmin%2F20261212%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261212T173000Z&X-Amz-Expires=3600&X-Amz-SignedHeaders=host&X-Amz-Signature=3f1c…"
         "400":
-          description: Missing required parameter.
+          description: "**Missing parameter.**"
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/BadRequestResponse"
-        "403":
-          description: Authentication required.
+                $ref: "#/components/schemas/RcError"
+              examples:
+                noRemote:
+                  summary: Missing remote
+                  value:
+                    error: Didn't find key "remote" in input
+                    input:
+                      fs: "data:"
+                    path: operations/publiclink
+                    status: 400
+        "404":
+          description: "**File or folder doesn't exist.**"
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ForbiddenResponse"
+                $ref: "#/components/schemas/RcError"
+              examples:
+                notFound:
+                  summary: Not found
+                  value:
+                    error: object not found
+                    input:
+                      fs: "minio:playground"
+                      remote: nope.txt
+                    path: operations/publiclink
+                    status: 404
         "500":
-          description: Error.
+          description: "**Backend doesn't support public links** (local, memory, WebDAV…) or refused."
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ErrorResponse"
+                $ref: "#/components/schemas/RcError"
+              examples:
+                unsupported:
+                  summary: Local disk can't share
+                  value:
+                    error: Local file system at /data doesn't support public links
+                    input:
+                      fs: "data:"
+                      remote: hello.txt
+                    path: operations/publiclink
+                    status: 500
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
   /operations/settier:
     post:
       operationId: operations_settier
       tags:
         - Operations
-      summary: Set storage tier for remote
-      description: >-
-        Changes the storage tier (storage class) for all files in the specified
-        remote path. Only supported by backends that offer storage tiers, such
-        as S3 (Standard, Glacier, etc.) or Azure Blob (Hot, Cool, Archive).
-        This can affect access times and storage costs.
+      summary: Change storage class of all files
+      description: |
+        **Changes the storage tier/class of every file** under a path, e.g. move S3 objects
+        to `GLACIER` / `DEEP_ARCHIVE` / `STANDARD_IA`, Azure blobs to `Hot`/`Cool`/`Archive`,
+        or B2/GCS classes. Respects filters. Only on backends with `Features.SetTier`.
+
+        **CLI:** `rclone settier GLACIER s3:bucket/archive`
       security:
         - basicAuth: []
       requestBody:
+        required: true
         content:
           application/json:
             schema:
-              type: object
-              properties:
-                fs:
-                  type: string
-              required:
-                - fs
+              allOf:
+                - type: object
+                  properties:
+                    fs:
+                      $ref: "#/components/schemas/Fs"
+                    tier:
+                      type: string
+                      description: Target tier/storage class (backend-specific).
+                      examples:
+                        - GLACIER
+                  required:
+                    - fs
+                    - tier
+                - $ref: "#/components/schemas/SpecialParams"
+            examples:
+              glacier:
+                summary: Archive an S3 folder to Glacier
+                value:
+                  fs: "s3:my-bucket/archive/2024"
+                  tier: GLACIER
+              azure:
+                summary: Move Azure blobs to the Cool tier
+                value:
+                  fs: "azureblob:container/logs"
+                  tier: Cool
       responses:
         "200":
-          description: Success.
+          description: "**Tier changed** on all matching files."
           content:
             application/json:
               schema:
                 type: object
-                description: "Empty response on success."
+              examples:
+                done:
+                  summary: Done
+                  value: {}
+        "202":
+          $ref: "#/components/responses/AsyncAccepted"
         "400":
-          description: Missing required parameter.
+          description: "**Missing parameter.**"
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/BadRequestResponse"
-        "403":
-          description: Authentication required.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ForbiddenResponse"
+                $ref: "#/components/schemas/RcError"
+              examples:
+                noTier:
+                  summary: Missing tier
+                  value:
+                    error: Didn't find key "tier" in input
+                    input:
+                      fs: "data:"
+                    path: operations/settier
+                    status: 400
         "500":
-          description: Error.
+          description: "**Backend doesn't support tiers** or the tier name is invalid."
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ErrorResponse"
+                $ref: "#/components/schemas/RcError"
+              examples:
+                unsupported:
+                  summary: Not supported
+                  value:
+                    error: remote local does not support settier
+                    input:
+                      fs: "data:"
+                      tier: GLACIER
+                    path: operations/settier
+                    status: 500
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
   /operations/settierfile:
     post:
       operationId: operations_settierfile
       tags:
         - Operations
-      summary: Set storage tier for a file
-      description: >-
-        Changes the storage tier (storage class) for a single file. Use this
-        for targeted tier changes on individual files instead of changing the
-        tier for an entire directory. Only supported by backends that offer
-        storage tiers (e.g., S3, Azure Blob).
+      summary: Change storage class of one file
+      description: |
+        Same as `operations/settier` but for a **single file**.
+
+        **CLI:** `rclone settier STANDARD_IA s3:bucket/report.pdf`
       security:
         - basicAuth: []
       requestBody:
+        required: true
         content:
           application/json:
             schema:
-              type: object
-              properties:
-                fs:
-                  type: string
-                remote:
-                  type: string
-              required:
-                - fs
-                - remote
+              allOf:
+                - type: object
+                  properties:
+                    fs:
+                      $ref: "#/components/schemas/Fs"
+                    remote:
+                      type: string
+                      description: File path.
+                    tier:
+                      type: string
+                      description: Target tier/storage class.
+                  required:
+                    - fs
+                    - remote
+                    - tier
+                - $ref: "#/components/schemas/SpecialParams"
+            examples:
+              file:
+                summary: One file to infrequent access
+                value:
+                  fs: "s3:my-bucket"
+                  remote: reports/2025.pdf
+                  tier: STANDARD_IA
       responses:
         "200":
-          description: Success.
+          description: "**Tier changed.**"
           content:
             application/json:
               schema:
                 type: object
-                description: "Empty response on success."
+              examples:
+                done:
+                  summary: Done
+                  value: {}
         "400":
-          description: Missing required parameter.
+          description: "**Missing parameter.**"
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/BadRequestResponse"
-        "403":
-          description: Authentication required.
+                $ref: "#/components/schemas/RcError"
+              examples:
+                noTier:
+                  summary: Missing tier
+                  value:
+                    error: Didn't find key "tier" in input
+                    input:
+                      fs: "data:"
+                      remote: hello.txt
+                    path: operations/settierfile
+                    status: 400
+        "404":
+          description: "**File doesn't exist.**"
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ForbiddenResponse"
+                $ref: "#/components/schemas/RcError"
+              examples:
+                notFound:
+                  summary: Not found
+                  value:
+                    error: object not found
+                    input:
+                      fs: "s3:my-bucket"
+                      remote: nope.pdf
+                      tier: STANDARD_IA
+                    path: operations/settierfile
+                    status: 404
         "500":
-          description: Error.
+          description: "**Backend doesn't support tiers** or invalid tier."
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ErrorResponse"
-  /operations/uploadfile:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                unsupported:
+                  summary: Not supported
+                  value:
+                    error: remote local does not support settier
+                    input:
+                      fs: "data:"
+                      remote: hello.txt
+                      tier: GLACIER
+                    path: operations/settierfile
+                    status: 500
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /operations/cleanup:
     post:
-      operationId: operations_uploadfile
+      operationId: operations_cleanup
       tags:
         - Operations
-      summary: Upload a file
-      description: >-
-        Uploads a file to a remote using multipart form data. This is the only
-        endpoint that accepts multipart/form-data instead of JSON. The file is
-        uploaded directly to the specified remote path. For uploading multiple
-        files or entire directories, use sync/copy instead.
+      summary: Empty the trash / remove old versions
+      description: |
+        **Permanently removes trashed files or old versions** on remotes that keep them:
+        empties Google Drive/OneDrive/Box/pCloud trash, removes B2 old versions and
+        aborts unfinished S3 multipart uploads. Only on backends with `Features.CleanUp`.
+
+        **CLI:** `rclone cleanup gdrive:`
       security:
         - basicAuth: []
-      parameters:
-        - name: fs
-          in: query
-          required: true
-          schema:
-            type: string
-          description: The remote to upload to (e.g. "drive:").
-        - name: remote
-          in: query
-          required: true
-          schema:
-            type: string
-          description: The path to upload the file to.
       requestBody:
+        required: true
         content:
-          multipart/form-data:
+          application/json:
             schema:
-              type: object
-              required:
-                - file
-              properties:
-                file:
-                  type: string
-                  format: binary
+              allOf:
+                - type: object
+                  properties:
+                    fs:
+                      $ref: "#/components/schemas/Fs"
+                  required:
+                    - fs
+                - $ref: "#/components/schemas/SpecialParams"
+            examples:
+              s3:
+                summary: Abort old multipart uploads on MinIO
+                value:
+                  fs: "minio:playground"
       responses:
         "200":
-          description: File uploaded.
+          description: "**Cleaned up.**"
           content:
             application/json:
               schema:
                 type: object
-                description: "Empty response on success."
+              examples:
+                done:
+                  summary: Done
+                  value: {}
+        "202":
+          $ref: "#/components/responses/AsyncAccepted"
         "400":
-          description: Missing required parameter.
+          description: "**`fs` missing.**"
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/BadRequestResponse"
-        "403":
-          description: Authentication required.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ForbiddenResponse"
+                $ref: "#/components/schemas/RcError"
+              examples:
+                noFs:
+                  summary: Missing fs
+                  value:
+                    error: Didn't find key "fs" in input
+                    input: {}
+                    path: operations/cleanup
+                    status: 400
         "500":
-          description: Error.
+          description: "**Backend has no cleanup** (local, memory, WebDAV…) or it failed."
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ErrorResponse"
+                $ref: "#/components/schemas/RcError"
+              examples:
+                unsupported:
+                  summary: Not supported
+                  value:
+                    error: Local file system at /data doesn't support cleanup
+                    input:
+                      fs: "data:"
+                    path: operations/cleanup
+                    status: 500
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /operations/index:
+    post:
+      operationId: operations_index
+      tags:
+        - Operations
+      summary: Write static directory listings (index.html)
+      description: |
+        **Writes an `index.html` (or other listing file) into every directory** of a
+        remote, so a bucket or folder can be browsed as a static website (e.g. behind S3
+        static hosting or a CDN).
+
+        `opt` (all optional):
+
+        | Option | Meaning |
+        |---|---|
+        | `output` | Listings to write per directory, as `NAME=FORMAT` (default `["index.html=html"]`). Formats include `html`, `json`, `txt` |
+        | `rules` | Which directories get listings, e.g. `{"ExcludeRule": ["/private/**"]}` |
+        | `maxDepth` | Only this many levels deep (`-1` = unlimited) |
+        | `linkIndex` | Link to `dir/index.html` instead of `dir/` |
+        | `dirTime` | Directory time: `newest`, `dir` or `none` |
+        | `noModTime` | Don't show modification times |
+        | `rewrite` | Rewrite every listing even if unchanged |
+        | `changed` / `changedFrom` / `changedCombined` | Partial run: only re-index directories containing these changed paths (list, files listing them, or a `sync` `combined` report) |
+        | `changedMaxDirs` | Do a full run if a partial one would touch more directories than this |
+
+        ⚠️ It **writes files** into your remote. Try it on `mem:` first.
+
+        **CLI:** `rclone index minio:website`
+
+        *New in rclone v1.76.*
+      security:
+        - basicAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - type: object
+                  properties:
+                    fs:
+                      $ref: "#/components/schemas/Fs"
+                    opt:
+                      type: object
+                      properties:
+                        output:
+                          type: array
+                          items:
+                            type: string
+                          default: ["index.html=html"]
+                        rules:
+                          $ref: "#/components/schemas/FilterOptions"
+                        maxDepth:
+                          type: integer
+                          default: -1
+                        linkIndex:
+                          type: boolean
+                        dirTime:
+                          type: string
+                          enum: [newest, dir, none]
+                        noModTime:
+                          type: boolean
+                        rewrite:
+                          type: boolean
+                        changed:
+                          type: array
+                          items:
+                            type: string
+                        changedFrom:
+                          type: array
+                          items:
+                            type: string
+                        changedCombined:
+                          type: array
+                          items:
+                            type: string
+                        changedMaxDirs:
+                          type: integer
+                  required:
+                    - fs
+                - $ref: "#/components/schemas/SpecialParams"
+            examples:
+              basic:
+                summary: index.html in every folder of a bucket
+                value:
+                  fs: "minio:playground"
+              jsonToo:
+                summary: HTML + JSON listings, two levels deep, skip /private
+                value:
+                  fs: "minio:playground"
+                  opt:
+                    output:
+                      - index.html=html
+                      - index.json=json
+                    maxDepth: 2
+                    rules:
+                      ExcludeRule:
+                        - /private/**
+              partial:
+                summary: Only re-index folders that changed
+                value:
+                  fs: "minio:playground"
+                  opt:
+                    changed:
+                      - photos/new.jpg
+                      - notes/
+      responses:
+        "200":
+          description: "**Listings written.** Empty object."
+          content:
+            application/json:
+              schema:
+                type: object
+              examples:
+                done:
+                  summary: Done
+                  value: {}
+        "202":
+          $ref: "#/components/responses/AsyncAccepted"
+        "400":
+          description: "**`fs` missing** or bad `opt`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                noFs:
+                  summary: Missing fs
+                  value:
+                    error: Didn't find key "fs" in input
+                    input: {}
+                    path: operations/index
+                    status: 400
+        "500":
+          description: "**Writing failed** (permission, remote error)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                denied:
+                  summary: Permission denied
+                  value:
+                    error: "open /data/readonly/index.html: permission denied"
+                    input:
+                      fs: "data:readonly"
+                    path: operations/index
+                    status: 500
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
   /sync/copy:
     post:
       operationId: sync_copy
