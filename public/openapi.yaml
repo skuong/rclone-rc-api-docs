@@ -11487,3 +11487,413 @@ paths:
                     input: {}
                     path: pluginsctl/removeTestPlugin
                     status: 404
+  /metrics:
+    get:
+      operationId: http_metrics
+      tags:
+        - HTTP endpoints
+      summary: Prometheus metrics (GET)
+      description: |
+        **Prometheus/OpenMetrics text** with rclone's transfer counters, ready to scrape.
+        Only available when rclone is started with **`--rc-enable-metrics`**, otherwise 404.
+        It's a plain `GET` and uses the same auth as the rest of the RC server.
+
+        Useful series: `rclone_bytes_transferred_total`, `rclone_files_transferred_total`,
+        `rclone_checked_files_total`, `rclone_errors_total`, `rclone_speed` (bytes/s),
+        `rclone_files_deleted_total`, `rclone_entries_listed_total`, `rclone_fatal_error`,
+        `rclone_retry_error`, plus the standard Go runtime `go_*` and `process_*` metrics.
+
+        Alternative: `--metrics-addr :9250` serves metrics on a **separate** port
+        (with its own `--metrics-user`/`--metrics-pass`), so Prometheus doesn't need
+        RC credentials.
+
+        Example Prometheus scrape job:
+
+        ```yaml
+        scrape_configs:
+          - job_name: rclone
+            basic_auth: { username: admin, password: rcadminpass }
+            static_configs:
+              - targets: ["rclone-rc:5572"]
+        ```
+
+        **Try it:** `curl -u admin:rcadminpass http://localhost:5572/metrics`
+      security:
+        - basicAuth: []
+      responses:
+        "200":
+          description: "**Metrics** in Prometheus text exposition format."
+          content:
+            text/plain:
+              schema:
+                type: string
+              examples:
+                metrics:
+                  summary: rclone_* series (trimmed)
+                  value: |
+                    # HELP rclone_bytes_transferred_total Total transferred bytes since the start of the Rclone process
+                    # TYPE rclone_bytes_transferred_total counter
+                    rclone_bytes_transferred_total 18
+                    # HELP rclone_checked_files_total Number of checked files
+                    # TYPE rclone_checked_files_total counter
+                    rclone_checked_files_total 0
+                    # HELP rclone_errors_total Number of errors thrown
+                    # TYPE rclone_errors_total counter
+                    rclone_errors_total 0
+                    # HELP rclone_files_transferred_total Number of transferred files
+                    # TYPE rclone_files_transferred_total counter
+                    rclone_files_transferred_total 4
+                    # HELP rclone_speed Average speed in bytes per second since the start of the Rclone process
+                    # TYPE rclone_speed gauge
+                    rclone_speed 0
+        "404":
+          description: "**Metrics not enabled**: start rclone with `--rc-enable-metrics`."
+          content:
+            text/plain:
+              schema:
+                type: string
+              examples:
+                disabled:
+                  summary: Not enabled
+                  value: "Not Found"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /debug/pprof/{profile}:
+    get:
+      operationId: http_pprof
+      tags:
+        - HTTP endpoints
+      summary: Go profiling data (pprof)
+      description: |
+        The standard Go **`net/http/pprof`** handlers, for diagnosing CPU use, memory
+        leaks, stuck goroutines and so on. Only mounted when the RC server has
+        **auth set up** (or `--rc-no-auth`).
+
+        | Profile | What it is |
+        |---|---|
+        | *(empty)* | HTML index of all profiles |
+        | `goroutine` | All goroutine stacks. Add `?debug=1` or `?debug=2` for readable text. Great for "rclone is stuck". |
+        | `heap` / `allocs` | Memory in use / all allocations |
+        | `profile` | CPU profile for `?seconds=30` |
+        | `trace` | Execution trace for `?seconds=5` |
+        | `block` / `mutex` | Enable first with `debug/set-block-profile-rate` / `debug/set-mutex-profile-fraction` |
+        | `cmdline`, `symbol`, `threadcreate` | Misc |
+
+        Usually you point Go's tooling at it:
+
+        ```sh
+        go tool pprof -http=:8000 http://admin:rcadminpass@localhost:5572/debug/pprof/heap
+        go tool pprof http://admin:rcadminpass@localhost:5572/debug/pprof/profile?seconds=30
+        curl -u admin:rcadminpass 'http://localhost:5572/debug/pprof/goroutine?debug=1'
+        ```
+      security:
+        - basicAuth: []
+      parameters:
+        - name: profile
+          in: path
+          required: true
+          description: Profile name (`goroutine`, `heap`, `allocs`, `profile`, `trace`, `block`, `mutex`…).
+          schema:
+            type: string
+            enum: [goroutine, heap, allocs, profile, trace, block, mutex, threadcreate, cmdline, symbol]
+          example: goroutine
+        - name: debug
+          in: query
+          required: false
+          description: "`1` = legacy text format, `2` = full goroutine stacks. Omit for binary pprof format."
+          schema:
+            type: integer
+            enum: [0, 1, 2]
+          example: 1
+        - name: seconds
+          in: query
+          required: false
+          description: Duration for `profile` and `trace`.
+          schema:
+            type: integer
+          example: 30
+      responses:
+        "200":
+          description: |
+            **Profile data.** With `debug=1/2` it's `text/plain`. Otherwise it's a binary
+            pprof file (`application/octet-stream`) for `go tool pprof`.
+          content:
+            text/plain:
+              schema:
+                type: string
+              examples:
+                goroutine:
+                  summary: goroutine?debug=1 (start)
+                  value: |
+                    goroutine profile: total 7
+                    1 @ 0x422c49 0x494dd8 0x8d10f3 0x49a201
+                    #	0x494dd7	os/signal.signal_recv+0x97	runtime/sigqueue.go:152
+                    #	0x8d10f2	os/signal.loop+0x12		os/signal/signal_unix.go:23
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+              examples:
+                heap:
+                  summary: heap profile (binary)
+                  value: "<binary pprof data, Content-Disposition: attachment; filename=\"heap\">"
+        "404":
+          description: "**Not available**: pprof isn't mounted on a server without auth, or the profile name is unknown."
+          content:
+            text/plain:
+              schema:
+                type: string
+              examples:
+                unknown:
+                  summary: Unknown profile name
+                  value: Unknown profile
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /:
+    get:
+      operationId: http_list_remotes
+      tags:
+        - HTTP endpoints
+      summary: Browse configured remotes in a browser (--rc-serve)
+      description: |
+        With **`--rc-serve`**, opening the RC address in a browser shows an **HTML list of
+        all configured remotes** (`[data:]`, `[minio:]`…). Each one links to the file
+        browser at `/[remote:]/`.
+
+        - Needs auth set up (or `--rc-no-auth`), because remote names are sensitive.
+        - Supports `?sort=name|size|time` and `&order=asc|desc`.
+        - Without `--rc-serve` (and without `--rc-files`) this returns 404.
+
+        **Try it:** open <http://localhost:5572/> and log in with the RC user/password.
+      security:
+        - basicAuth: []
+      parameters:
+        - name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [name, size, time]
+        - name: order
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [asc, desc]
+      responses:
+        "200":
+          description: "**HTML page** listing remotes."
+          content:
+            text/html:
+              schema:
+                type: string
+              examples:
+                page:
+                  summary: Remote list (abridged)
+                  value: |
+                    <!DOCTYPE html>
+                    <html><head><title>List of all rclone remotes.</title>…</head>
+                    <body>… <a href="./[data:]/">[data:]</a> … <a href="./[minio:]/">[minio:]</a> …</body></html>
+        "403":
+          description: "**No auth set up** on the RC server, so remote names aren't shown."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                noAuth:
+                  summary: Auth required
+                  value:
+                    error: listing the remotes requires authentication to be set up on the rc server or the --rc-no-auth flag
+                    input: null
+                    path: /
+                    status: 403
+        "404":
+          description: "**`--rc-serve` not enabled.**"
+          content:
+            text/plain:
+              schema:
+                type: string
+              examples:
+                disabled:
+                  summary: Not enabled
+                  value: "Not Found"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /[{remote}]/{path}:
+    get:
+      operationId: http_serve_remote
+      tags:
+        - HTTP endpoints
+      summary: Download files / browse folders over plain HTTP (--rc-serve)
+      description: |
+        With **`--rc-serve`**, any configured remote can be read with plain `GET`
+        requests. That's handy for `<img src>`, video players, `wget`, or downloading files
+        bigger than `operations/getfile` allows.
+
+        URL format: `http://host:5572/[<remote>:<root>]/<path>`. Square brackets wrap the
+        remote, so URL-encode them as `%5B`/`%5D` when your tool needs it.
+
+        | URL | Result |
+        |---|---|
+        | `/[data:]/` | HTML listing of the remote root (path ends with `/`) |
+        | `/[data:]/photos/` | HTML listing of a folder |
+        | `/[data:]/hello.txt` | The file itself, with correct `Content-Type` and `Last-Modified` |
+        | `/[minio:playground]/big.iso` | Range requests work (`Range: bytes=0-1023` → **206**), so video seeking and resumed downloads are fine |
+        | `/[secret:]/hello.txt` | Decrypted on the fly through a crypt remote |
+
+        **Security rules:**
+        - Only **remotes from the config file**. Connection strings
+          (`[data,foo=bar:]`) and inline remotes (`[:s3:]`) are refused with 403.
+        - Local paths (`[/etc]`, `[:local:/tmp]`) need auth set up on the server.
+        - `global.*` options in the remote string are refused.
+        - Cross-origin browser requests are treated like unauthenticated ones.
+
+        **Try it:**
+        ```sh
+        curl -u admin:rcadminpass 'http://localhost:5572/%5Bdata:%5D/hello.txt'
+        curl -u admin:rcadminpass -H 'Range: bytes=0-4' 'http://localhost:5572/%5Bdata:%5D/hello.txt'
+        ```
+      security:
+        - basicAuth: []
+      parameters:
+        - name: remote
+          in: path
+          required: true
+          description: Remote name with optional root, e.g. `data:` or `minio:playground`.
+          schema:
+            type: string
+          example: "data:"
+        - name: path
+          in: path
+          required: true
+          description: File path, or a folder path ending in `/` for a listing. Empty = root listing.
+          schema:
+            type: string
+          example: hello.txt
+        - name: Range
+          in: header
+          required: false
+          description: Byte range, e.g. `bytes=0-4`.
+          schema:
+            type: string
+          example: bytes=0-4
+        - name: sort
+          in: query
+          required: false
+          description: For folder listings.
+          schema:
+            type: string
+            enum: [name, size, time]
+        - name: order
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [asc, desc]
+      responses:
+        "200":
+          description: |
+            **The file contents** (with `Content-Type`, `Content-Length`, `Last-Modified`,
+            `Accept-Ranges: bytes`), or an **HTML listing** for a folder.
+          headers:
+            Content-Type:
+              schema:
+                type: string
+              description: Guessed from the file extension.
+            Last-Modified:
+              schema:
+                type: string
+            Accept-Ranges:
+              schema:
+                type: string
+                enum: [bytes]
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+              examples:
+                file:
+                  summary: hello.txt (Content-Type text/plain)
+                  value: "hello rclone\n"
+            text/html:
+              schema:
+                type: string
+              examples:
+                listing:
+                  summary: Folder listing (abridged)
+                  value: |
+                    <!DOCTYPE html>
+                    <html>… <a href="..">..</a> <a href="./photos/">photos/</a>
+                    <a href="./hello.txt">hello.txt</a> <a href="./notes.md">notes.md</a> …</html>
+        "206":
+          description: "**Partial content** for a `Range` request. `Content-Range` says which bytes."
+          headers:
+            Content-Range:
+              schema:
+                type: string
+              example: bytes 0-4/13
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+              examples:
+                range:
+                  summary: "Range: bytes=0-4"
+                  value: hello
+        "403":
+          description: "**Not allowed to serve this remote** (connection string, inline remote, local path without auth, `global.*` option)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                connString:
+                  summary: Connection string parameters
+                  value:
+                    error: serving remotes with connection string parameters is not allowed - use a remote from the config file
+                    input: null
+                    path: /hello.txt
+                    status: 403
+                inline:
+                  summary: Inline remote
+                  value:
+                    error: serving inline remotes is not allowed - use a remote from the config file
+                    input: null
+                    path: /hello.txt
+                    status: 403
+        "404":
+          description: "**File not found**, or `--rc-serve` isn't enabled (then plain text `404 Not Found`)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                missing:
+                  summary: File doesn't exist
+                  value:
+                    error: "failed to find object: object not found"
+                    input: null
+                    path: nope.txt
+                    status: 404
+        "500":
+          description: "**Remote doesn't exist** in the config or couldn't be created."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                noRemote:
+                  summary: Unknown remote
+                  value:
+                    error: 'failed to make Fs: didn''t find section in config file ("nope")'
+                    input: null
+                    path: /x
+                    status: 500
+        "401":
+          $ref: "#/components/responses/Unauthorized"
