@@ -4894,7 +4894,7 @@ paths:
                   dstFs: "mem:"
                   dstRemote: backup/hello-copy.txt
               toS3:
-                summary: Upload a file to a S3 bucket
+                summary: Give the cat a cloud home in the S3 bucket
                 value:
                   srcFs: "data:"
                   srcRemote: photos/cat.jpg
@@ -4908,12 +4908,23 @@ paths:
                   dstFs: "data:"
                   dstRemote: notes/todo-backup.md
               localToWebdav:
-                summary: Copy a local file to the WebDAV server
+                summary: Pin the to-do list on the WebDAV fridge (local to WebDAV)
                 value:
                   srcFs: "data:"
                   srcRemote: notes/todo.md
                   dstFs: "webdav:"
-                  dstRemote: shared/todo.md
+                  dstRemote: fridge/todo.md
+              catIntoVault:
+                summary: Hide the cat in the encrypted vault (local to crypt)
+                description: |
+                  `secret:` encrypts both the file name and its contents. List
+                  `data:encrypted` afterwards to see the scrambled names that
+                  are really stored on disk.
+                value:
+                  srcFs: "data:"
+                  srcRemote: photos/cat.jpg
+                  dstFs: "secret:"
+                  dstRemote: top-secret/cat.jpg
       responses:
         "200":
           description: "**Copied** (or already identical). Empty object."
@@ -5034,12 +5045,20 @@ paths:
                   dstFs: "data:"
                   dstRemote: notes/done.md
               moveToS3:
-                summary: Move a file to S3 (removes the local copy)
+                summary: Pack hello.txt off to S3 (removes the local copy)
                 value:
                   srcFs: "data:"
                   srcRemote: hello.txt
                   dstFs: "s3:playground"
                   dstRemote: archive/hello.txt
+              dogOnHoliday:
+                summary: Send the dog on holiday from WebDAV to MinIO
+                description: The photo leaves WebDAV and lands in the MinIO bucket.
+                value:
+                  srcFs: "webdav:"
+                  srcRemote: photos/dog.jpg
+                  dstFs: "minio:playground"
+                  dstRemote: holiday/dog.jpg
       responses:
         "200":
           description: "**Moved.** Empty object."
@@ -6589,27 +6608,27 @@ paths:
                   srcFs: "data:"
                   dstFs: "mem:backup"
               combined:
-                summary: Full combined report
+                summary: Roll call for every file, local against S3
                 value:
                   srcFs: "data:"
                   dstFs: "s3:playground"
                   combined: true
                   match: true
               oneWay:
-                summary: Every source file must exist on the destination
+                summary: Make sure every local photo made it to S3
                 value:
                   srcFs: "data:photos"
                   dstFs: "s3:playground/photos"
                   oneWay: true
               sizeOnly:
-                summary: Quick size-only check
+                summary: Quick size-only check, local against WebDAV
                 value:
                   srcFs: "data:"
                   dstFs: "webdav:"
                   _config:
                     SizeOnly: true
               webdavVsMinio:
-                summary: Compare the WebDAV server with a MinIO bucket
+                summary: Spot the difference between WebDAV and MinIO
                 value:
                   srcFs: "webdav:"
                   dstFs: "minio:playground"
@@ -7342,7 +7361,7 @@ paths:
                   srcFs: "data:"
                   dstFs: "mem:backup"
               toS3Async:
-                summary: Upload to S3 in the background
+                summary: Beam everything up to S3 in the background
                 description: Returns a jobid. Follow progress with core/stats {"group":"upload"}.
                 value:
                   srcFs: "data:"
@@ -7357,7 +7376,7 @@ paths:
                   combined: true
                   missingOnDst: true
               filtered:
-                summary: Only photos changed in the last 7 days
+                summary: Send only this week's photos to WebDAV
                 value:
                   srcFs: "data:"
                   dstFs: "webdav:photos"
@@ -7366,14 +7385,14 @@ paths:
                       - "photos/**"
                     MaxAge: 7d
               dryRun:
-                summary: Dry run with checksum comparison (flat options)
+                summary: Rehearse an S3 upload with checksums (dry run, flat options)
                 value:
                   srcFs: "data:"
                   dstFs: "s3:playground"
                   dry_run: true
                   checksum: true
               tuned:
-                summary: 8 parallel transfers, 5 MiB/s limit
+                summary: 8 lanes to S3 with a 5 MiB/s speed limit
                 value:
                   srcFs: "data:"
                   dstFs: "s3:playground"
@@ -7381,10 +7400,20 @@ paths:
                     Transfers: 8
                     BwLimit: 5M
               webdavToMinio:
-                summary: Copy everything on the WebDAV server to MinIO
+                summary: Clone the whole WebDAV party into MinIO
                 value:
                   srcFs: "webdav:"
                   dstFs: "minio:playground/from-webdav"
+              s3MeetsMinio:
+                summary: Introduce S3 to MinIO by copying the bucket across
+                value:
+                  srcFs: "s3:playground"
+                  dstFs: "minio:playground/from-s3"
+              minioToWebdav:
+                summary: Bring the MinIO photos home to WebDAV
+                value:
+                  srcFs: "minio:playground/photos"
+                  dstFs: "webdav:from-minio/photos"
       responses:
         "200":
           description: |
@@ -7521,19 +7550,19 @@ paths:
                 - $ref: "#/components/schemas/SpecialParams"
             examples:
               mirror:
-                summary: Mirror to S3
+                summary: Make S3 a perfect mirror of the local folder
                 value:
                   srcFs: "data:"
                   dstFs: "s3:playground/mirror"
               preview:
-                summary: Preview changes (dry run + report)
+                summary: Peek at what a mirror to S3 would change (dry run + report)
                 value:
                   srcFs: "data:"
                   dstFs: "s3:playground/mirror"
                   dry_run: true
                   combined: true
               safe:
-                summary: Keep deleted files and cap deletions
+                summary: Mirror to WebDAV with a safety net for deleted files
                 value:
                   srcFs: "data:"
                   dstFs: "webdav:mirror"
@@ -7541,7 +7570,7 @@ paths:
                     BackupDir: "webdav:deleted"
                     MaxDelete: 10
               versioned:
-                summary: Keep every old version in a dated folder
+                summary: Time machine that mirrors to MinIO and keeps every old version
                 description: |
                   Files that the sync would overwrite or delete are moved to
                   `minio:playground/versions` first, with the date added before
@@ -7566,7 +7595,7 @@ paths:
                     IncludeRule:
                       - "*.txt"
               async:
-                summary: Background sync with progress group
+                summary: Mirror to S3 in the background with a progress group
                 value:
                   srcFs: "data:"
                   dstFs: "s3:playground/mirror"
@@ -7700,10 +7729,17 @@ paths:
                 - $ref: "#/components/schemas/SpecialParams"
             examples:
               archive:
-                summary: Move and clean up empty folders
+                summary: Empty the memory inbox into the S3 archive
                 value:
                   srcFs: "mem:inbox"
                   dstFs: "s3:playground/archive"
+                  deleteEmptySrcDirs: true
+              photosMoveHouse:
+                summary: Move the photo album from S3 into a new home on MinIO
+                description: The photos leave the S3 bucket, and the empty folder they leave behind is removed too.
+                value:
+                  srcFs: "s3:playground/photos"
+                  dstFs: "minio:playground/new-home/photos"
                   deleteEmptySrcDirs: true
               olderThanDay:
                 summary: Only files older than one day
