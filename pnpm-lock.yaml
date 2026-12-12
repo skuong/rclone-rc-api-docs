@@ -27,6 +27,9 @@ importers:
       '@rolldown/plugin-babel':
         specifier: ^0.2.4
         version: 0.2.4(@babel/core@7.29.19)(rolldown@1.4.0)(vite@8.4.2(@types/node@24.19.5)(yaml@2.9.1))
+      '@scalar/openapi-parser':
+        specifier: ^0.29.35
+        version: 0.29.35
       '@types/babel__core':
         specifier: ^7.20.5
         version: 7.20.5
@@ -66,6 +69,9 @@ importers:
       vite:
         specifier: ^8.4.2
         version: 8.4.2(@types/node@24.19.5)(yaml@2.9.1)
+      yaml:
+        specifier: ^2.9.1
+        version: 2.9.1
 
 packages:
 
@@ -507,6 +513,10 @@ packages:
     resolution: {integrity: sha512-ecKhh4X6TvPPVlWnmbZ5lrtnEFeH6HIPLWMCyyXyAdYjQ9AChXJ84neQb0ZFhDHIHxlGT9iMqZG8oEqHOLTUAA==}
     engines: {node: '>=22.19.0'}
 
+  '@scalar/json-schema-validator@0.1.31':
+    resolution: {integrity: sha512-PZSQe6oGxGyrOMqufHWw9QYvr0Ag7J4Ioc+v8pj/o9yUMPZLhWuWcRp2yvSpjHPO30XKetAZLGYTxcvaSxzIFQ==}
+    engines: {node: '>=22'}
+
   '@scalar/localization@0.2.20':
     resolution: {integrity: sha512-xMCV4Cn6xPfQdfnEt7NzOo7P1BUd38GXlZHJlFL3PhXxLiJqvKXb2nk+bbN1hpXl5Cpe799zTIifxrUqBWOsUA==}
     engines: {node: '>=22'}
@@ -519,6 +529,10 @@ packages:
     resolution: {integrity: sha512-P2XsVnmfEPa4Vho8EjjnqRpEPTgFIHHNr8dW7v80r1JWl4VzWylAzNPUG55rc9xMp0Sp2X+TXFL1sWLxBVg3uw==}
     engines: {node: '>=22'}
 
+  '@scalar/openapi-parser@0.29.35':
+    resolution: {integrity: sha512-RV+QxKwFJvb1BW6FajQd7fCKAxGBEYIa9vg7Q6Ml7zakFIv6RjSZIqejeTYMuLKbOIIbkOerz4GOyieTAlf8wQ==}
+    engines: {node: '>=22'}
+
   '@scalar/openapi-to-markdown@1.8.0':
     resolution: {integrity: sha512-DIBBFG3E7mwGAf2ET1yEfxM4AUkPSipRtEnfHXvb1/lmMcu9gcf1WjSfbgHBlQwxjbciHgnN14ja4QCQGJSNPg==}
     engines: {node: '>=22.19.0'}
@@ -529,6 +543,10 @@ packages:
 
   '@scalar/openapi-upgrader@0.5.7':
     resolution: {integrity: sha512-g0gDlQQU2LbUOUkeVSsJH8QGXoeW+pn05AXVR768bHCZ1r+4+bmBTyXhCgFCeOq8b5LkJakClssQ0/hY72tzPg==}
+    engines: {node: '>=22'}
+
+  '@scalar/openapi-validator@0.1.32':
+    resolution: {integrity: sha512-jk/oG+Zt0x4zUyFRGymPc8oztt/M8KKDwZoLaT8wwpGGzquHg1dJcdt5zu5rifkKEEp3Sd3lPuWZYvs6xa9sfA==}
     engines: {node: '>=22'}
 
   '@scalar/schemas@0.24.0':
@@ -837,8 +855,27 @@ packages:
     peerDependencies:
       zod: ^3.25.76 || ^4.1.8
 
+  ajv-draft-04@1.0.0:
+    resolution: {integrity: sha512-mv00Te6nmYbRp5DCwclxtt7yV/joXJPGS7nM+97GdxvuttCOfgI3K4U25zboyeX0O+myI8ERluxQe5wljMmVIw==}
+    peerDependencies:
+      ajv: ^8.5.0
+    peerDependenciesMeta:
+      ajv:
+        optional: true
+
+  ajv-formats@3.0.1:
+    resolution: {integrity: sha512-8iUql50EUR+uUcdRQ3HDqa6EVyo3docL8g5WJ3FNcWmu62IbkGUue/pEyLBW8VGKKucTPgqeks4fIU1DA4yowQ==}
+    peerDependencies:
+      ajv: ^8.0.0
+    peerDependenciesMeta:
+      ajv:
+        optional: true
+
   ajv@6.15.0:
     resolution: {integrity: sha512-fgFx7Hfoq60ytK2c7DhnF8jIvzYgOMxfugjLOSMHjLIPgenqa7S7oaagATUq99mV6IYvN2tRmC0wnTYX6iPbMw==}
+
+  ajv@8.20.0:
+    resolution: {integrity: sha512-Thbli+OlOj+iMPYFBVBfJ3OmCAnaSyNn4M1vz9T6Gka5Jt9ba/HIR56joy65tY6kx/FCF5VXNB819Y7/GUrBGA==}
 
   ansi-styles@4.3.0:
     resolution: {integrity: sha512-zbB9rCJAT1rbjiVDb2hqKFHNYLxgtk8NURxZ3IZwD3F6NtxbXZQCnnSi1Lkx+IDohdPlFp222wVALIheZJQSEg==}
@@ -1074,6 +1111,9 @@ packages:
   fast-levenshtein@2.0.6:
     resolution: {integrity: sha512-DCXu6Ifhqcks7TZKY3Hxp3y6qphY5SJZmrWMDrKcERSOXWQdMhU9Ig/PYrzyw/ul9jOIyh0N4M0tbC5hodg8dw==}
 
+  fast-uri@3.1.9:
+    resolution: {integrity: sha512-hS/0Wt3Ya043oKXs0sIxrMpKQITXhMLIrVAKKXi4gozGC9v7YRWVnXIZzjNPTO02M9BdxLCWqK1yRXgNziVyJQ==}
+
   fdir@6.5.0:
     resolution: {integrity: sha512-tIbYtZbucOs0BRGqPJkshJUYdL+SDH7dVM8gjy+ERp3WAUjLEFJE+02kanyHtwjWOnwrKYBiwAmM0p4kLJAnXg==}
     engines: {node: '>=12.0.0'}
@@ -1255,6 +1295,9 @@ packages:
 
   json-schema-traverse@0.4.1:
     resolution: {integrity: sha512-xbbCH5dCYU5T8LcEhhuh7HJ88HXuW3qsI3Y0zOZFKfZEHcpWiHU/Jxzk629Brsab/mMiHQti9wMP+845RPe3Vg==}
+
+  json-schema-traverse@1.0.0:
+    resolution: {integrity: sha512-NM8/P9n3XjXhIZn1lLhkFaACTOURQXjWhV4BA/RnOv8xvgqtqpAX9IO4mRQxSx1Rlo4tqzeqb0sOlruaOy3dug==}
 
   json-schema@0.4.0:
     resolution: {integrity: sha512-es94M3nTIfsEPisRafak+HDLfHXnKBhV3vU5eqPcS3flIWqcxJWgXHXiey3YrpaNsanY5ei1VoYEbOzijuq9BA==}
@@ -1655,6 +1698,10 @@ packages:
 
   remark-stringify@11.0.0:
     resolution: {integrity: sha512-1OSmLd3awB/t8qdoEOMazZkNsfVTeY4fTsgzcQFdXNq8ToTN4ZGwrMnlda4K6smTFKD+GRV6O48i6Z4iKgPPpw==}
+
+  require-from-string@2.0.2:
+    resolution: {integrity: sha512-Xf0nWe6RseziFMu+Ap9biiUbmplq6S9/p+7w7YXP/JBHhrUDDUhwa+vANyubuqfZWTveU//DYVGsDG7RKL/vEw==}
+    engines: {node: '>=0.10.0'}
 
   resolve-from@4.0.0:
     resolution: {integrity: sha512-pb/MYmXstAkysRFx8piNI1tGFNQIFA3vkE3Gq4EuA1dF6gHp/+vgZqsCGJapvy8N3Q+4o7FwvquPJcnZ7RYy4g==}
@@ -2702,6 +2749,15 @@ snapshots:
       undici: 8.14.1
       yaml: 2.9.1
 
+  '@scalar/json-schema-validator@0.1.31':
+    dependencies:
+      '@scalar/helpers': 0.21.2
+      '@scalar/types': 0.36.0
+      ajv: 8.20.0
+      ajv-draft-04: 1.0.0(ajv@8.20.0)
+      ajv-formats: 3.0.1(ajv@8.20.0)
+      yaml: 2.9.1
+
   '@scalar/localization@0.2.20(typescript@5.9.3)':
     dependencies:
       '@scalar/helpers': 0.21.2
@@ -2745,6 +2801,16 @@ snapshots:
     transitivePeerDependencies:
       - typescript
 
+  '@scalar/openapi-parser@0.29.35':
+    dependencies:
+      '@scalar/helpers': 0.21.2
+      '@scalar/json-magic': 0.24.4
+      '@scalar/openapi-types': 0.9.10
+      '@scalar/openapi-upgrader': 0.5.7
+      '@scalar/openapi-validator': 0.1.32
+      '@scalar/types': 0.36.0
+      yaml: 2.9.1
+
   '@scalar/openapi-to-markdown@1.8.0(typescript@5.9.3)':
     dependencies:
       '@scalar/helpers': 0.21.2
@@ -2762,6 +2828,13 @@ snapshots:
     dependencies:
       '@scalar/helpers': 0.21.2
       '@scalar/openapi-types': 0.9.10
+
+  '@scalar/openapi-validator@0.1.32':
+    dependencies:
+      '@scalar/helpers': 0.21.2
+      '@scalar/json-schema-validator': 0.1.31
+      '@scalar/types': 0.36.0
+      yaml: 2.9.1
 
   '@scalar/schemas@0.24.0':
     dependencies:
@@ -3189,12 +3262,27 @@ snapshots:
       '@ai-sdk/provider-utils': 5.0.88(zod@4.6.7)
       zod: 4.6.7
 
+  ajv-draft-04@1.0.0(ajv@8.20.0):
+    optionalDependencies:
+      ajv: 8.20.0
+
+  ajv-formats@3.0.1(ajv@8.20.0):
+    optionalDependencies:
+      ajv: 8.20.0
+
   ajv@6.15.0:
     dependencies:
       fast-deep-equal: 3.1.3
       fast-json-stable-stringify: 2.1.0
       json-schema-traverse: 0.4.1
       uri-js: 4.4.1
+
+  ajv@8.20.0:
+    dependencies:
+      fast-deep-equal: 3.1.3
+      fast-uri: 3.1.9
+      json-schema-traverse: 1.0.0
+      require-from-string: 2.0.2
 
   ansi-styles@4.3.0:
     dependencies:
@@ -3410,6 +3498,8 @@ snapshots:
   fast-json-stable-stringify@2.1.0: {}
 
   fast-levenshtein@2.0.6: {}
+
+  fast-uri@3.1.9: {}
 
   fdir@6.5.0(picomatch@4.0.7):
     optionalDependencies:
@@ -3645,6 +3735,8 @@ snapshots:
   json-buffer@3.0.1: {}
 
   json-schema-traverse@0.4.1: {}
+
+  json-schema-traverse@1.0.0: {}
 
   json-schema@0.4.0: {}
 
@@ -4238,6 +4330,8 @@ snapshots:
       '@types/mdast': 4.0.4
       mdast-util-to-markdown: 2.2.6
       unified: 11.0.5
+
+  require-from-string@2.0.2: {}
 
   resolve-from@4.0.0: {}
 
