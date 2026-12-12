@@ -7302,265 +7302,712 @@ paths:
       operationId: sync_copy
       tags:
         - Sync
-      summary: Copy files between remotes
-      description: >-
-        Copies all files from the source remote to the destination remote, skipping
-        files that already exist and are unchanged at the destination. Does not delete
-        any files on the destination. This is typically a long-running operation, so
-        use _async=true and monitor progress via job/status and core/stats.
+      summary: Copy a folder (never deletes)
+      description: |
+        **Copies new and changed files from source to destination.** Files already
+        identical on the destination are skipped, and **nothing is ever deleted** on the
+        destination. The safe default for backups and uploads. Like `rclone copy`.
+
+        - Filters (`_filter` or flat `include`/`exclude`/`max_age`…) choose what to copy.
+        - `_config` tunes it: `Transfers`, `CheckSum`, `DryRun`, `IgnoreExisting`, `BwLimit`…
+        - Change reports (`combined`, `missingOnDst`…) list what happened. *(v1.76+)*
+        - Long copies: use `_async: true` + `_group`, then poll `core/stats` / `job/status`.
+
+        **CLI:** `rclone copy data: mem:backup`
       security:
         - basicAuth: []
       requestBody:
+        required: true
         content:
           application/json:
             schema:
-              type: object
-              properties:
-                srcFs:
-                  type: string
-                  examples:
-                    - drive:documents
-                dstFs:
-                  type: string
-                  examples:
-                    - s3:backup
-                createEmptySrcDirs:
-                  type: boolean
-                  default: false
-                _async:
-                  type: boolean
-                  default: false
-              required:
-                - srcFs
-                - dstFs
-            example:
-              srcFs: drive:documents
-              dstFs: s3:backup
-              _async: true
+              allOf:
+                - type: object
+                  properties:
+                    srcFs:
+                      $ref: "#/components/schemas/Fs"
+                    dstFs:
+                      $ref: "#/components/schemas/Fs"
+                    createEmptySrcDirs:
+                      type: boolean
+                      default: false
+                      description: Also create empty source folders on the destination.
+                  required:
+                    - srcFs
+                    - dstFs
+                - $ref: "#/components/schemas/ReportParams"
+                - $ref: "#/components/schemas/SpecialParams"
+            examples:
+              backup:
+                summary: Back up a folder to memory
+                value:
+                  srcFs: "data:"
+                  dstFs: "mem:backup"
+              toS3Async:
+                summary: Upload to MinIO in the background
+                description: Returns a jobid. Follow progress with core/stats {"group":"upload"}.
+                value:
+                  srcFs: "data:"
+                  dstFs: "minio:playground/backup"
+                  _async: true
+                  _group: upload
+              report:
+                summary: Copy and report what was copied
+                value:
+                  srcFs: "data:"
+                  dstFs: "mem:backup2"
+                  combined: true
+                  missingOnDst: true
+              filtered:
+                summary: Only photos changed in the last 7 days
+                value:
+                  srcFs: "data:"
+                  dstFs: "webdav:photos"
+                  _filter:
+                    IncludeRule:
+                      - "photos/**"
+                    MaxAge: 7d
+              dryRun:
+                summary: Dry run with checksum comparison (flat options)
+                value:
+                  srcFs: "data:"
+                  dstFs: "minio:playground"
+                  dry_run: true
+                  checksum: true
+              tuned:
+                summary: 8 parallel transfers, 5 MiB/s limit
+                value:
+                  srcFs: "data:"
+                  dstFs: "minio:playground"
+                  _config:
+                    Transfers: 8
+                    BwLimit: 5M
       responses:
         "200":
-          description: Success.
+          description: |
+            **Copy finished.** `{}` normally; contains the report lists you asked for;
+            or `{jobid, executeId}` with `_async`. Note: individual file errors make the
+            whole call fail with a 500. Check `core/stats` → `errors` for details.
           content:
             application/json:
               schema:
-                type: object
-                description: "Empty response on success. When called with _async=true, returns jobid and executeId instead."
+                oneOf:
+                  - $ref: "#/components/schemas/ReportResult"
+                  - $ref: "#/components/schemas/AsyncJob"
+              examples:
+                done:
+                  summary: Copied, no report requested
+                  value: {}
+                report:
+                  summary: With combined + missingOnDst
+                  value:
+                    combined:
+                      - "+ hello.txt"
+                      - "+ notes/todo.md"
+                      - "+ photos/cat.jpg"
+                      - "+ photos/dog.jpg"
+                    missingOnDst:
+                      - hello.txt
+                      - notes/todo.md
+                      - photos/cat.jpg
+                      - photos/dog.jpg
+                async:
+                  summary: Started in the background
+                  value:
+                    executeId: deb3c96e-331e-4e22-9770-8c4556078aa8
+                    jobid: 114
+        "202":
+          $ref: "#/components/responses/AsyncAccepted"
         "400":
-          description: Missing required parameter.
+          description: "**Missing parameter** (`srcFs` or `dstFs`)."
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/BadRequestResponse"
-        "403":
-          description: Authentication required.
+                $ref: "#/components/schemas/RcError"
+              examples:
+                noDst:
+                  summary: Missing dstFs
+                  value:
+                    error: Didn't find key "dstFs" in input
+                    input:
+                      srcFs: "data:"
+                    path: sync/copy
+                    status: 400
+        "404":
+          description: "**Source folder doesn't exist.**"
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ForbiddenResponse"
+                $ref: "#/components/schemas/RcError"
+              examples:
+                notFound:
+                  summary: Source not found
+                  value:
+                    error: directory not found
+                    input:
+                      srcFs: "data:nope"
+                      dstFs: "mem:x"
+                    path: sync/copy
+                    status: 404
         "500":
-          description: Error.
+          description: |
+            **Copy failed or partly failed**: unknown remote, auth error, some files couldn't
+            be copied. `error` holds the last error; `core/stats` / `core/transferred`
+            show which files.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ErrorResponse"
-  /sync/move:
-    post:
-      operationId: sync_move
-      tags:
-        - Sync
-      summary: Move files between remotes
-      description: >-
-        Moves all files from the source remote to the destination remote. Files are
-        copied to the destination and then deleted from the source. Source files are
-        only deleted after successful transfer. Use _async=true for large transfers
-        and set deleteEmptySrcDirs to also remove empty source directories afterward.
-      security:
-        - basicAuth: []
-      requestBody:
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                srcFs:
-                  type: string
-                dstFs:
-                  type: string
-                createEmptySrcDirs:
-                  type: boolean
-                deleteEmptySrcDirs:
-                  type: boolean
-                _async:
-                  type: boolean
-              required:
-                - srcFs
-                - dstFs
-      responses:
-        "200":
-          description: Success.
-          content:
-            application/json:
-              schema:
-                type: object
-                description: "Empty response on success. When called with _async=true, returns jobid and executeId instead."
-        "400":
-          description: Missing required parameter.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/BadRequestResponse"
+                $ref: "#/components/schemas/RcError"
+              examples:
+                unknownRemote:
+                  summary: Unknown destination remote
+                  value:
+                    error: didn't find section in config file ("nosuch")
+                    input:
+                      srcFs: "data:"
+                      dstFs: "nosuch:"
+                    path: sync/copy
+                    status: 500
+        "401":
+          $ref: "#/components/responses/Unauthorized"
         "403":
-          description: Authentication required.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ForbiddenResponse"
-        "500":
-          description: Error.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
+          $ref: "#/components/responses/Forbidden"
+
   /sync/sync:
     post:
       operationId: sync_sync
       tags:
         - Sync
-      summary: Sync destination to match source
-      description: >-
-        Makes the destination an exact mirror of the source by copying new and
-        changed files, and deleting files on the destination that do not exist on
-        the source. WARNING: This is destructive — extra files on the destination
-        will be permanently deleted. Use _async=true for large syncs and consider
-        a dry run first via core/command.
+      summary: Mirror a folder (deletes extra files on destination)
+      description: |
+        **Makes the destination identical to the source**: copies new/changed files and
+        ⚠️ **deletes destination files that aren't in the source**. Source is never
+        changed. Like `rclone sync`.
+
+        Safety tips:
+        - **Preview first** with `"dry_run": true` (or `_config: {"DryRun": true}`) and a
+          `combined` report.
+        - `_config: {"BackupDir": "minio:playground/deleted"}` moves deleted/overwritten
+          files there instead of losing them.
+        - `_config: {"MaxDelete": 10}` aborts if more than 10 files would be deleted.
+        - Excluded files are kept on the destination unless `DeleteExcluded` is set in `_filter`.
+
+        **CLI:** `rclone sync data: minio:playground/mirror`
       security:
         - basicAuth: []
       requestBody:
+        required: true
         content:
           application/json:
             schema:
-              type: object
-              properties:
-                srcFs:
-                  type: string
-                  examples:
-                    - drive:master
-                dstFs:
-                  type: string
-                  examples:
-                    - s3:mirror
-                createEmptySrcDirs:
-                  type: boolean
-                _async:
-                  type: boolean
-              required:
-                - srcFs
-                - dstFs
+              allOf:
+                - type: object
+                  properties:
+                    srcFs:
+                      $ref: "#/components/schemas/Fs"
+                    dstFs:
+                      $ref: "#/components/schemas/Fs"
+                    createEmptySrcDirs:
+                      type: boolean
+                      default: false
+                      description: Also create (and remove) empty folders to match the source.
+                  required:
+                    - srcFs
+                    - dstFs
+                - $ref: "#/components/schemas/ReportParams"
+                - $ref: "#/components/schemas/SpecialParams"
+            examples:
+              mirror:
+                summary: Mirror to MinIO
+                value:
+                  srcFs: "data:"
+                  dstFs: "minio:playground/mirror"
+              preview:
+                summary: Preview changes (dry run + report)
+                value:
+                  srcFs: "data:"
+                  dstFs: "minio:playground/mirror"
+                  dry_run: true
+                  combined: true
+              safe:
+                summary: Keep deleted files and cap deletions
+                value:
+                  srcFs: "data:"
+                  dstFs: "webdav:mirror"
+                  _config:
+                    BackupDir: "webdav:deleted"
+                    MaxDelete: 10
+              filtered:
+                summary: Only .txt files (others on destination are kept)
+                value:
+                  srcFs: "data:"
+                  dstFs: "mem:mirror"
+                  _filter:
+                    IncludeRule:
+                      - "*.txt"
+              async:
+                summary: Background sync with progress group
+                value:
+                  srcFs: "data:"
+                  dstFs: "minio:playground/mirror"
+                  _async: true
+                  _group: mirror
       responses:
         "200":
-          description: Success.
+          description: "**Sync finished.** `{}`, the requested reports, or a job ID with `_async`."
           content:
             application/json:
               schema:
-                type: object
-                description: "Empty response on success. When called with _async=true, returns jobid and executeId instead."
+                oneOf:
+                  - $ref: "#/components/schemas/ReportResult"
+                  - $ref: "#/components/schemas/AsyncJob"
+              examples:
+                done:
+                  summary: Synced
+                  value: {}
+                preview:
+                  summary: Dry-run combined report
+                  description: "`+` would be copied, `-` would be deleted from the destination, `*` would be updated, `=` unchanged."
+                  value:
+                    combined:
+                      - "= hello.txt"
+                      - "* notes/todo.md"
+                      - "+ photos/new.jpg"
+                      - "- old-file.txt"
+                async:
+                  summary: Started in the background
+                  value:
+                    executeId: deb3c96e-331e-4e22-9770-8c4556078aa8
+                    jobid: 42
+        "202":
+          $ref: "#/components/responses/AsyncAccepted"
         "400":
-          description: Missing required parameter.
+          description: "**Missing parameter.**"
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/BadRequestResponse"
-        "403":
-          description: Authentication required.
+                $ref: "#/components/schemas/RcError"
+              examples:
+                noDst:
+                  summary: Missing dstFs
+                  value:
+                    error: Didn't find key "dstFs" in input
+                    input:
+                      srcFs: "data:"
+                    path: sync/sync
+                    status: 400
+        "404":
+          description: "**Source folder doesn't exist.** Nothing is deleted in this case."
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ForbiddenResponse"
+                $ref: "#/components/schemas/RcError"
+              examples:
+                notFound:
+                  summary: Source not found
+                  value:
+                    error: directory not found
+                    input:
+                      srcFs: "data:nope"
+                      dstFs: "mem:mirror"
+                    path: sync/sync
+                    status: 404
         "500":
-          description: Error.
+          description: "**Sync failed or partly failed** (file errors, `MaxDelete` exceeded: deletions beyond the limit are refused, remote problems)."
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ErrorResponse"
+                $ref: "#/components/schemas/RcError"
+              examples:
+                maxDelete:
+                  summary: MaxDelete exceeded (limit 1, 4 to delete)
+                  value:
+                    error: failed to delete 3 files
+                    input:
+                      srcFs: "data:empty"
+                      dstFs: "webdav:mirror"
+                      _config:
+                        MaxDelete: 1
+                    path: sync/sync
+                    status: 500
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /sync/move:
+    post:
+      operationId: sync_move
+      tags:
+        - Sync
+      summary: Move a folder (deletes from source)
+      description: |
+        **Moves files from source to destination**: each file is copied (or moved
+        server-side) and then **deleted from the source**. Destination extras are never
+        deleted. Like `rclone move`.
+
+        - `deleteEmptySrcDirs: true` also removes the source folders left empty.
+        - Great for "inbox → archive" workflows, combined with filters such as
+          `_filter: {"MinAge": "1d"}`.
+
+        **CLI:** `rclone move data:inbox minio:playground/archive --delete-empty-src-dirs`
+      security:
+        - basicAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - type: object
+                  properties:
+                    srcFs:
+                      $ref: "#/components/schemas/Fs"
+                    dstFs:
+                      $ref: "#/components/schemas/Fs"
+                    createEmptySrcDirs:
+                      type: boolean
+                      default: false
+                      description: Also create empty source folders on the destination.
+                    deleteEmptySrcDirs:
+                      type: boolean
+                      default: false
+                      description: Remove source folders that become empty.
+                  required:
+                    - srcFs
+                    - dstFs
+                - $ref: "#/components/schemas/ReportParams"
+                - $ref: "#/components/schemas/SpecialParams"
+            examples:
+              archive:
+                summary: Move and clean up empty folders
+                value:
+                  srcFs: "mem:inbox"
+                  dstFs: "minio:playground/archive"
+                  deleteEmptySrcDirs: true
+              olderThanDay:
+                summary: Only files older than one day
+                value:
+                  srcFs: "data:"
+                  dstFs: "mem:archive"
+                  _filter:
+                    MinAge: 1d
+      responses:
+        "200":
+          description: "**Move finished.** `{}`, the requested reports, or a job ID with `_async`."
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/ReportResult"
+                  - $ref: "#/components/schemas/AsyncJob"
+              examples:
+                done:
+                  summary: Moved
+                  value: {}
+                report:
+                  summary: With destAfter report
+                  value:
+                    destAfter:
+                      - hello.txt
+                      - photos/cat.jpg
+        "202":
+          $ref: "#/components/responses/AsyncAccepted"
+        "400":
+          description: "**Missing parameter.**"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                noDst:
+                  summary: Missing dstFs
+                  value:
+                    error: Didn't find key "dstFs" in input
+                    input:
+                      srcFs: "mem:inbox"
+                    path: sync/move
+                    status: 400
+        "404":
+          description: "**Source folder doesn't exist.**"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                notFound:
+                  summary: Source not found
+                  value:
+                    error: directory not found
+                    input:
+                      srcFs: "mem:inbox"
+                      dstFs: "mem:archive"
+                    path: sync/move
+                    status: 404
+        "500":
+          description: "**Move failed or partly failed.** Files that failed stay in the source."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                unknownRemote:
+                  summary: Unknown remote
+                  value:
+                    error: didn't find section in config file ("nosuch")
+                    input:
+                      srcFs: "data:"
+                      dstFs: "nosuch:"
+                    path: sync/move
+                    status: 500
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
   /sync/bisync:
     post:
       operationId: sync_bisync
       tags:
         - Sync
-      summary: Bidirectional sync
-      description: >-
-        Performs bidirectional synchronization between two paths, propagating changes
-        made on either side to the other. On first run, use resync=true to establish
-        a baseline. The maxDelete parameter (default 50%) prevents accidental mass
-        deletions — set force=true to override this safety limit. Use checkAccess
-        to verify both sides are accessible before syncing. Bisync is more complex
-        than one-way sync and requires careful configuration.
+      summary: Two-way sync between two folders
+      description: |
+        **Bidirectional sync**: changes (new, modified, deleted files) on *either* side
+        are applied to the other, like Dropbox. Like `rclone bisync`.
+
+        **How it works:** bisync remembers the state of both sides from the last run
+        (listing files in the cache dir, see `workDir`). So:
+        1. **The first run must use `resync: true`** to create that baseline. Without it
+           you get `bisync aborted`.
+        2. Later runs compare against the baseline and propagate changes both ways.
+        3. If a run fails badly, the next run needs `resync: true` again (or use
+           `resilient`/`recover`).
+
+        Conflicts (file changed on both sides) are resolved with `conflictResolve`
+        (`newer`, `larger`, `path1`…). The loser is renamed with `conflictSuffix`.
+        Safety: aborts if more than `maxDelete` % of files would be deleted.
+
+        ⚠️ Both paths need persistent storage (the memory backend doesn't work well).
+        Always try `dryRun: true` first. Full guide: [rclone bisync](https://rclone.org/bisync/).
+
+        **CLI:** `rclone bisync data:work webdav:work --resync`
       security:
         - basicAuth: []
       requestBody:
+        required: true
         content:
           application/json:
             schema:
-              type: object
-              properties:
-                path1:
-                  type: string
-                  examples:
-                    - drive:sync
-                path2:
-                  type: string
-                  examples:
-                    - /local/sync
-                dryRun:
-                  type: boolean
-                resync:
-                  type: boolean
-                checkAccess:
-                  type: boolean
-                maxDelete:
-                  type: integer
-                  default: 50
-                force:
-                  type: boolean
-                createEmptySrcDirs:
-                  type: boolean
-                removeEmptyDirs:
-                  type: boolean
-                resilient:
-                  type: boolean
-                noCleanup:
-                  type: boolean
-                _async:
-                  type: boolean
-              required:
-                - path1
-                - path2
+              allOf:
+                - type: object
+                  properties:
+                    path1:
+                      type: string
+                      description: First folder, e.g. `data:work`.
+                    path2:
+                      type: string
+                      description: Second folder, e.g. `webdav:work`.
+                    dryRun:
+                      type: boolean
+                      description: Show what would happen without changing anything.
+                    resync:
+                      type: boolean
+                      description: Build the baseline (required on first run). Equivalent to `resyncMode: path1`.
+                    resyncMode:
+                      type: string
+                      enum: [path1, path2, newer, older, larger, smaller]
+                      description: During resync, which version wins when a file differs.
+                    checkAccess:
+                      type: boolean
+                      description: Abort unless `RCLONE_TEST` check files exist on both sides (protects against syncing an unmounted/empty path).
+                    checkFilename:
+                      type: string
+                      default: RCLONE_TEST
+                      description: Name of the check-access file.
+                    checkSync:
+                      type: string
+                      enum: ["true", "false", only]
+                      default: "true"
+                      description: Compare final listings for consistency (`only` = just check).
+                    compare:
+                      type: string
+                      default: size,modtime
+                      description: What to compare, e.g. `size,modtime,checksum`.
+                    maxDelete:
+                      type: integer
+                      default: 50
+                      description: Abort if more than this percentage of files would be deleted.
+                    force:
+                      type: boolean
+                      description: Bypass the `maxDelete` safety check.
+                    conflictResolve:
+                      type: string
+                      enum: [none, path1, path2, newer, older, larger, smaller]
+                      default: none
+                      description: Automatically pick a winner when a file changed on both sides.
+                    conflictLoser:
+                      type: string
+                      enum: [num, pathname, delete]
+                      default: num
+                      description: What to do with the losing file (rename with a number, with the path name, or delete).
+                    conflictSuffix:
+                      type: string
+                      default: conflict
+                      description: Suffix for renamed losers (one value, or two comma-separated for path1/path2).
+                    createEmptySrcDirs:
+                      type: boolean
+                      description: Sync creation and deletion of empty folders.
+                    removeEmptyDirs:
+                      type: boolean
+                      description: Remove all empty folders at the end.
+                    filtersFile:
+                      type: string
+                      description: Local file with filter rules.
+                    backupDir1:
+                      type: string
+                      description: Backup dir for changes on path1 (same remote, non-overlapping).
+                    backupDir2:
+                      type: string
+                      description: Backup dir for changes on path2.
+                    resilient:
+                      type: boolean
+                      description: Allow the next run to retry after less-serious errors instead of requiring resync.
+                    recover:
+                      type: boolean
+                      description: Automatically recover from interruptions without resync.
+                    maxLock:
+                      type: string
+                      description: Treat lock files older than this as expired (min 2m), e.g. `"10m"`.
+                    downloadHash:
+                      type: boolean
+                      description: Compute hashes by downloading when the remote has none (slow).
+                    ignoreListingChecksum:
+                      type: boolean
+                      description: Don't store checksums in listings.
+                    noSlowHash:
+                      type: boolean
+                      description: Ignore listing checksums on backends where hashing is slow.
+                    slowHashSyncOnly:
+                      type: boolean
+                      description: Ignore slow checksums for listings/deltas but use them during sync.
+                    maxDeleteRenamesAware:
+                      type: boolean
+                      description: Don't count tracked renames towards `maxDelete` (needs track-renames).
+                    noCleanup:
+                      type: boolean
+                      description: Keep working files (for troubleshooting).
+                    workdir:
+                      type: string
+                      description: Custom working directory for state files (default `<cache-dir>/bisync`).
+                  required:
+                    - path1
+                    - path2
+                - $ref: "#/components/schemas/SpecialParams"
+            examples:
+              firstRun:
+                summary: First run (create the baseline)
+                value:
+                  path1: "data:work"
+                  path2: "webdav:work"
+                  resync: true
+              normal:
+                summary: Normal run after the baseline exists
+                value:
+                  path1: "data:work"
+                  path2: "webdav:work"
+              dryRun:
+                summary: Preview what would change
+                value:
+                  path1: "data:work"
+                  path2: "webdav:work"
+                  dryRun: true
+              conflicts:
+                summary: Newer file wins, background job
+                value:
+                  path1: "data:work"
+                  path2: "minio:playground/work"
+                  conflictResolve: newer
+                  conflictLoser: num
+                  resilient: true
+                  recover: true
+                  _async: true
       responses:
         "200":
-          description: Success.
+          description: |
+            **Bisync finished.** Tells you where bisync keeps its state: `workDir`, the
+            per-pair `session` name, `basePath`, and the two listing files (`listing1`,
+            `listing2`). `output`/`logFile` are only filled in special modes.
           content:
             application/json:
               schema:
                 type: object
-                description: "Empty response on success. When called with _async=true, returns jobid and executeId instead."
+                properties:
+                  session:
+                    type: string
+                  workDir:
+                    type: string
+                  basePath:
+                    type: string
+                  listing1:
+                    type: string
+                  listing2:
+                    type: string
+                  logFile:
+                    type: string
+                  output:
+                    type: string
+              examples:
+                done:
+                  summary: Bisync completed
+                  value:
+                    basePath: /root/.cache/rclone/bisync/data_work..webdav_work
+                    listing1: /root/.cache/rclone/bisync/data_work..webdav_work.path1.lst
+                    listing2: /root/.cache/rclone/bisync/data_work..webdav_work.path2.lst
+                    logFile: ""
+                    output: ""
+                    session: data_work..webdav_work
+                    workDir: /root/.cache/rclone/bisync
+        "202":
+          $ref: "#/components/responses/AsyncAccepted"
         "400":
-          description: Missing required parameter.
+          description: "**Missing parameter** (`path1` or `path2`)."
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/BadRequestResponse"
-        "403":
-          description: Authentication required.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ForbiddenResponse"
+                $ref: "#/components/schemas/RcError"
+              examples:
+                noPath2:
+                  summary: Missing path2
+                  value:
+                    error: Didn't find key "path2" in input
+                    input:
+                      path1: "data:work"
+                    path: sync/bisync
+                    status: 400
         "500":
-          description: Error.
+          description: |
+            **Bisync aborted.** The real reason is in rclone's log. Most common:
+            no baseline yet (first run without `resync: true`), the previous run failed,
+            `maxDelete` exceeded, or `checkAccess` files missing. Fix the cause and run again
+            with `resync: true` if the log says so.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ErrorResponse"
+                $ref: "#/components/schemas/RcError"
+              examples:
+                noBaseline:
+                  summary: First run without resync
+                  value:
+                    error: bisync aborted
+                    input:
+                      path1: "data:work"
+                      path2: "webdav:work"
+                    path: sync/bisync
+                    status: 500
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
   /job/list:
     post:
       operationId: job_list
