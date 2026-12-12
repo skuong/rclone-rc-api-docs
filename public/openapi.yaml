@@ -1443,40 +1443,6 @@ components:
         Umask:
           type: integer
           description: Permission mask (decimal, e.g. 18 = 022).
-    ErrorResponse:
-      type: object
-      properties:
-        error:
-          type: string
-          examples:
-            - remote not found
-        input:
-          type: object
-        status:
-          type: integer
-          examples:
-            - 500
-        path:
-          type: string
-          examples:
-            - operations/list
-    BadRequestResponse:
-      type: object
-      properties:
-        error:
-          type: string
-          examples:
-            - 'Didn''t find key "fs" in input'
-        input:
-          type: object
-        status:
-          type: integer
-          examples:
-            - 400
-        path:
-          type: string
-          examples:
-            - operations/list
 paths:
   /rc/noop:
     post:
@@ -11274,223 +11240,250 @@ paths:
   /pluginsctl/addPlugin:
     post:
       operationId: pluginsctl_addPlugin
+      deprecated: true
       tags:
-        - Plugins
-      summary: Add a plugin
-      description: >-
-        Installs a web GUI plugin from a GitHub repository URL. The plugin will
-        be downloaded and made available in the rclone web interface. Only works
-        when the web GUI is enabled (--rc-web-gui flag).
+        - Plugins (removed)
+      summary: Add a plugin (removed)
+      description: |
+        ⛔ **Removed.** Installed a web-GUI plugin from a GitHub URL. The `pluginsctl/*` endpoints belonged to the old
+        `--rc-web-gui`, which was replaced by the [`rclone gui`](https://rclone.org/gui/)
+        command in rclone v1.76. Current versions answer **404** `couldn't find method`.
+
+        Kept here only so people with old scripts can see what happened. Nothing replaces
+        it in the RC API.
+      security:
+        - basicAuth: []
       requestBody:
         content:
           application/json:
             schema:
               type: object
-              properties:
-                url:
-                  type: string
-                  examples:
-                    - https://github.com/user/plugin
-              required:
-                - url
+            examples:
+              legacy:
+                summary: What old clients sent
+                value:
+                  url: "https://github.com/rclone/rclone-webui-react"
       responses:
-        "200":
-          description: Success.
+        "404":
+          description: "**Endpoint no longer exists** (rclone v1.76+)."
           content:
             application/json:
               schema:
-                type: object
-                description: "Empty response on success."
-        "400":
-          description: Missing required parameter.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/BadRequestResponse"
-        "500":
-          description: Error.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
+                $ref: "#/components/schemas/RcError"
+              examples:
+                removed:
+                  summary: Method not found
+                  value:
+                    error: couldn't find method "pluginsctl/addPlugin"
+                    input: {}
+                    path: pluginsctl/addPlugin
+                    status: 404
+
   /pluginsctl/listPlugins:
     post:
       operationId: pluginsctl_listPlugins
+      deprecated: true
       tags:
-        - Plugins
-      summary: List plugins
-      description: >-
-        Returns all installed plugins, separated into production (loaded) plugins
-        and test plugins. Each plugin entry includes its metadata such as name,
-        type, and configuration. Use this to see what plugins are currently
-        available in the web GUI.
-      responses:
-        "200":
-          description: Success.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  loadedPlugins:
-                    type: object
-                    description: "Map of loaded production plugins."
-                  testPlugins:
-                    type: object
-                    description: "Map of loaded test plugins."
+        - Plugins (removed)
+      summary: List plugins (removed)
+      description: |
+        ⛔ **Removed.** Listed installed web-GUI plugins (`loadedPlugins`, `testPlugins`). The `pluginsctl/*` endpoints belonged to the old
+        `--rc-web-gui`, which was replaced by the [`rclone gui`](https://rclone.org/gui/)
+        command in rclone v1.76. Current versions answer **404** `couldn't find method`.
+
+        Kept here only so people with old scripts can see what happened. Nothing replaces
+        it in the RC API.
+      security:
+        - basicAuth: []
       requestBody:
         content:
           application/json:
             schema:
               type: object
-            example:
+            examples:
+              legacy:
+                summary: What old clients sent
+                value: {}
+      responses:
+        "404":
+          description: "**Endpoint no longer exists** (rclone v1.76+)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                removed:
+                  summary: Method not found
+                  value:
+                    error: couldn't find method "pluginsctl/listPlugins"
+                    input: {}
+                    path: pluginsctl/listPlugins
+                    status: 404
 
   /pluginsctl/getPluginsForType:
     post:
       operationId: pluginsctl_getPluginsForType
+      deprecated: true
       tags:
-        - Plugins
-      summary: Get plugins for a type
-      description: >-
-        Returns plugins that can handle a specific MIME type or plugin type. For
-        example, pass type "video/mp4" to find plugins that handle MP4 files, or
-        pass pluginType "DASHBOARD" to find dashboard plugins. Useful for
-        dynamically selecting the right plugin for a given file or context.
+        - Plugins (removed)
+      summary: Get plugins for a file type (removed)
+      description: |
+        ⛔ **Removed.** Listed plugins that handle a MIME type (`type`, `pluginType`). The `pluginsctl/*` endpoints belonged to the old
+        `--rc-web-gui`, which was replaced by the [`rclone gui`](https://rclone.org/gui/)
+        command in rclone v1.76. Current versions answer **404** `couldn't find method`.
+
+        Kept here only so people with old scripts can see what happened. Nothing replaces
+        it in the RC API.
+      security:
+        - basicAuth: []
       requestBody:
         content:
           application/json:
             schema:
               type: object
-              properties:
-                type:
-                  type: string
-                  examples:
-                    - video/mp4
-                pluginType:
-                  type: string
-                  enum:
-                    - DASHBOARD
-                    - FILE_HANDLER
-                    - TERMINAL
+            examples:
+              legacy:
+                summary: What old clients sent
+                value:
+                  type: "video/mp4"
+                  pluginType: "FileHandler"
       responses:
-        "200":
-          description: Success.
+        "404":
+          description: "**Endpoint no longer exists** (rclone v1.76+)."
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  loadedPlugins:
-                    type: object
-                  testPlugins:
-                    type: object
+                $ref: "#/components/schemas/RcError"
+              examples:
+                removed:
+                  summary: Method not found
+                  value:
+                    error: couldn't find method "pluginsctl/getPluginsForType"
+                    input: {}
+                    path: pluginsctl/getPluginsForType
+                    status: 404
+
   /pluginsctl/listTestPlugins:
     post:
       operationId: pluginsctl_listTestPlugins
+      deprecated: true
       tags:
-        - Plugins
-      summary: List test plugins
-      description: >-
-        Returns only the test plugins that are currently loaded. Test plugins are
-        plugins installed in development/testing mode, separate from production
-        plugins. Use this to verify which test plugins are active.
-      responses:
-        "200":
-          description: Success.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  loadedTestPlugins:
-                    type: object
-                    description: "Map of loaded test plugins."
+        - Plugins (removed)
+      summary: List test plugins (removed)
+      description: |
+        ⛔ **Removed.** Listed plugins loaded for development (`loadedTestPlugins`). The `pluginsctl/*` endpoints belonged to the old
+        `--rc-web-gui`, which was replaced by the [`rclone gui`](https://rclone.org/gui/)
+        command in rclone v1.76. Current versions answer **404** `couldn't find method`.
+
+        Kept here only so people with old scripts can see what happened. Nothing replaces
+        it in the RC API.
+      security:
+        - basicAuth: []
       requestBody:
         content:
           application/json:
             schema:
               type: object
-            example:
+            examples:
+              legacy:
+                summary: What old clients sent
+                value: {}
+      responses:
+        "404":
+          description: "**Endpoint no longer exists** (rclone v1.76+)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                removed:
+                  summary: Method not found
+                  value:
+                    error: couldn't find method "pluginsctl/listTestPlugins"
+                    input: {}
+                    path: pluginsctl/listTestPlugins
+                    status: 404
 
   /pluginsctl/removePlugin:
     post:
       operationId: pluginsctl_removePlugin
+      deprecated: true
       tags:
-        - Plugins
-      summary: Remove a plugin
-      description: >-
-        Removes an installed production plugin by name. The plugin files are
-        deleted from disk and it will no longer be available in the web GUI.
-        Use pluginsctl/listPlugins to find the exact plugin name.
+        - Plugins (removed)
+      summary: Remove a plugin (removed)
+      description: |
+        ⛔ **Removed.** Uninstalled a plugin by `name`. The `pluginsctl/*` endpoints belonged to the old
+        `--rc-web-gui`, which was replaced by the [`rclone gui`](https://rclone.org/gui/)
+        command in rclone v1.76. Current versions answer **404** `couldn't find method`.
+
+        Kept here only so people with old scripts can see what happened. Nothing replaces
+        it in the RC API.
+      security:
+        - basicAuth: []
       requestBody:
         content:
           application/json:
             schema:
               type: object
-              properties:
-                name:
-                  type: string
-                  examples:
-                    - user/my-plugin
-              required:
-                - name
+            examples:
+              legacy:
+                summary: What old clients sent
+                value:
+                  name: "rclone/video-plugin"
       responses:
-        "200":
-          description: Success.
+        "404":
+          description: "**Endpoint no longer exists** (rclone v1.76+)."
           content:
             application/json:
               schema:
-                type: object
-                description: "Empty response on success."
-        "400":
-          description: Missing required parameter.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/BadRequestResponse"
-        "500":
-          description: Error.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
+                $ref: "#/components/schemas/RcError"
+              examples:
+                removed:
+                  summary: Method not found
+                  value:
+                    error: couldn't find method "pluginsctl/removePlugin"
+                    input: {}
+                    path: pluginsctl/removePlugin
+                    status: 404
+
   /pluginsctl/removeTestPlugin:
     post:
       operationId: pluginsctl_removeTestPlugin
+      deprecated: true
       tags:
-        - Plugins
-      summary: Remove a test plugin
-      description: >-
-        Removes a test plugin by name. The plugin files are deleted from disk
-        and it will no longer be available for testing. Use
-        pluginsctl/listTestPlugins to find the exact plugin name.
+        - Plugins (removed)
+      summary: Remove a test plugin (removed)
+      description: |
+        ⛔ **Removed.** Removed a test plugin by `name`. The `pluginsctl/*` endpoints belonged to the old
+        `--rc-web-gui`, which was replaced by the [`rclone gui`](https://rclone.org/gui/)
+        command in rclone v1.76. Current versions answer **404** `couldn't find method`.
+
+        Kept here only so people with old scripts can see what happened. Nothing replaces
+        it in the RC API.
+      security:
+        - basicAuth: []
       requestBody:
         content:
           application/json:
             schema:
               type: object
-              properties:
-                name:
-                  type: string
-              required:
-                - name
+            examples:
+              legacy:
+                summary: What old clients sent
+                value:
+                  name: "rclone/video-plugin"
       responses:
-        "200":
-          description: Success.
+        "404":
+          description: "**Endpoint no longer exists** (rclone v1.76+)."
           content:
             application/json:
               schema:
-                type: object
-                description: "Empty response on success."
-        "400":
-          description: Missing required parameter.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/BadRequestResponse"
-        "500":
-          description: Error.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
+                $ref: "#/components/schemas/RcError"
+              examples:
+                removed:
+                  summary: Method not found
+                  value:
+                    error: couldn't find method "pluginsctl/removeTestPlugin"
+                    input: {}
+                    path: pluginsctl/removeTestPlugin
+                    status: 404
