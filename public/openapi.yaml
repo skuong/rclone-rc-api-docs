@@ -10448,15 +10448,28 @@ paths:
       operationId: cache_expire
       tags:
         - Cache
-      summary: Expire cache entries
-      description: >-
-        Expires cached entries for a specific path in the cache backend, forcing
-        them to be re-fetched from the underlying remote on next access. Set
-        withData to true to also delete the cached data files, not just the
-        metadata. Only applies to the cache remote type.
+      summary: Purge a file or directory from the cache backend
+      description: |
+        Drops a directory or file from a **`cache`-type remote's** cache, so the next
+        access re-reads it from the wrapped remote. This is for the legacy
+        [cache backend](https://rclone.org/cache/), not the VFS cache (for that, use
+        `vfs/forget` / `vfs/refresh`).
+
+        | Parameter | Type | Required | Meaning |
+        |---|---|---|---|
+        | `remote` | string | yes | Path inside the cache remote. A trailing `/` means a directory. |
+        | `withData` | bool | no | Also delete cached file data (chunks), not just metadata. |
+
+        ⚠️ The `cache/*` endpoints **only exist after a cache remote has been used**
+        (e.g. one `operations/list` on it). Before that they return 404
+        `couldn't find method`. The path must already be cached, otherwise
+        you get `… doesn't exist in cache`.
+
+        **CLI:** `rclone rc cache/expire remote=photos/ withData=true`
       security:
         - basicAuth: []
       requestBody:
+        required: true
         content:
           application/json:
             schema:
@@ -10464,53 +10477,113 @@ paths:
               properties:
                 remote:
                   type: string
-                  examples:
-                    - path/to/folder/
+                  description: Path to expire. A trailing slash means a directory.
                 withData:
                   type: boolean
-                  default: false
+                  description: Also remove cached chunks.
               required:
                 - remote
+            examples:
+              directory:
+                summary: Expire a directory listing
+                value:
+                  remote: photos/
+              fileWithData:
+                summary: Expire a file and its cached data
+                value:
+                  remote: hello.txt
+                  withData: true
       responses:
         "200":
-          description: Success.
+          description: "**Cleared.** `message` says whether a directory or a file was expired."
           content:
             application/json:
               schema:
                 type: object
-                description: "Empty response on success."
-        "400":
-          description: Missing required parameter.
+                properties:
+                  status:
+                    type: string
+                    enum: [ok]
+                  message:
+                    type: string
+              examples:
+                directory:
+                  summary: Directory cleared
+                  value:
+                    message: "cached directory cleared: photos"
+                    status: ok
+                file:
+                  summary: File cleared
+                  value:
+                    message: "cached file cleared: hello.txt"
+                    status: ok
+        "404":
+          description: "**No cache remote has been used yet**, so the endpoint isn't registered."
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/BadRequestResponse"
-        "403":
-          description: Authentication required.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ForbiddenResponse"
+                $ref: "#/components/schemas/RcError"
+              examples:
+                notRegistered:
+                  summary: Cache backend not active
+                  value:
+                    error: couldn't find method "cache/expire"
+                    input:
+                      remote: photos/
+                    path: cache/expire
+                    status: 404
         "500":
-          description: Error.
+          description: "**`remote` missing**, or the path isn't in the cache (not listed/read yet)."
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ErrorResponse"
+                $ref: "#/components/schemas/RcError"
+              examples:
+                missing:
+                  summary: remote parameter missing
+                  value:
+                    error: remote is needed
+                    input: {}
+                    path: cache/expire
+                    status: 500
+                notCached:
+                  summary: Path not in the cache
+                  value:
+                    error: nope doesn't exist in cache
+                    input:
+                      remote: nope/
+                    path: cache/expire
+                    status: 500
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
   /cache/fetch:
     post:
       operationId: cache_fetch
       tags:
         - Cache
-      summary: Fetch cache chunks
-      description: >-
-        Pre-fetches file chunks into the local cache so they are available for
-        fast access later. The chunks parameter specifies which byte ranges to
-        fetch (e.g., ":5" for the first 5 chunks, "-5:" for the last 5). Only
-        applies to the cache remote type.
+      summary: Pre-fetch file chunks into the cache backend
+      description: |
+        Makes sure selected **chunks of files are downloaded** into a cache remote's
+        local storage, e.g. to warm up the start of videos before playback.
+
+        - `chunks` (required): comma-separated, Python-slice-style chunk indices:
+          `"0"` = first chunk, `"0:10"` = first ten, `"-5:"` = last five,
+          `":5,-5:"` = first and last five. Chunk size is the remote's `chunk_size`.
+        - Any parameter whose name **starts with `file`** (`file`, `file2`, `fileA`…) names a
+          file to fetch, relative to the cache remote root. With crypt on top,
+          names are encrypted automatically.
+
+        Per-file problems don't fail the call; they show up in each file's `Error`.
+        Like all `cache/*` endpoints it only exists after a cache remote has been used.
+
+        **CLI:** `rclone rc cache/fetch chunks=0 file=hello.txt file2=videos/intro.mp4`
       security:
         - basicAuth: []
       requestBody:
+        required: true
         content:
           application/json:
             schema:
@@ -10518,54 +10591,165 @@ paths:
               properties:
                 chunks:
                   type: string
-                  examples:
-                    - ":5,-5:"
-                file:
-                  type: string
+                  description: Chunk ranges, e.g. `0`, `0:10`, `-5:`, `:5,-5:`.
+              required:
+                - chunks
+              additionalProperties:
+                type: string
+                description: "`file*` keys: file paths to fetch."
+            examples:
+              first:
+                summary: First chunk of one file
+                value:
+                  chunks: "0"
+                  file: hello.txt
+              several:
+                summary: First and last 5 chunks of two files
+                value:
+                  chunks: ":5,-5:"
+                  file: videos/intro.mp4
+                  file2: videos/outro.mp4
       responses:
         "200":
-          description: Success.
+          description: |
+            **Per-file result** keyed by the path you sent. `FetchedChunks` is how many
+            chunks were downloaded; `Error` is empty on success.
           content:
             application/json:
               schema:
                 type: object
-                description: "Empty response on success."
-        "403":
-          description: Authentication required.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ForbiddenResponse"
+                properties:
+                  status:
+                    type: object
+                    additionalProperties:
+                      type: object
+                      properties:
+                        Error:
+                          type: string
+                        FetchedChunks:
+                          type: integer
+              examples:
+                fetched:
+                  summary: Chunk fetched
+                  value:
+                    status:
+                      hello.txt:
+                        Error: ""
+                        FetchedChunks: 1
+                notFound:
+                  summary: File doesn't exist (still 200)
+                  value:
+                    status:
+                      nope.txt:
+                        Error: object not found
+                        FetchedChunks: 0
         "500":
-          description: Error.
+          description: "**`chunks` missing or malformed.**"
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ErrorResponse"
+                $ref: "#/components/schemas/RcError"
+              examples:
+                missing:
+                  summary: No chunks parameter
+                  value:
+                    error: missing chunks parameter
+                    input:
+                      file: a
+                    path: cache/fetch
+                    status: 500
+                invalid:
+                  summary: Bad range syntax
+                  value:
+                    error: 'invalid chunks parameter: invalid range: "x:y"'
+                    input:
+                      chunks: x:y
+                      file: hello.txt
+                    path: cache/fetch
+                    status: 500
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
   /cache/stats:
     post:
       operationId: cache_stats
       tags:
         - Cache
-      summary: Get cache statistics
-      description: >-
-        Returns statistics for the cache backend, including cache hit/miss rates,
-        storage usage, and other performance metrics. Only applies to the cache
-        remote type. Useful for monitoring cache effectiveness and tuning cache
-        settings.
-      responses:
-        "200":
-          description: Success.
-          content:
-            application/json:
-              schema:
-                type: object
+      summary: Cache backend statistics (public)
+      description: |
+        Shows **how much the cache backend holds**: chunk count and size, cached
+        files/dirs, and oldest/newest entries.
+
+        Public (no auth needed). Only exists once a cache remote has been used.
+
+        **CLI:** `rclone rc cache/stats`
+      security: []
       requestBody:
         content:
           application/json:
             schema:
               type: object
-            example:
+            examples:
+              empty:
+                summary: No parameters
+                value: {}
+      responses:
+        "200":
+          description: |
+            **Statistics.** `data` is about cached chunks (`total-size` in bytes), `files` is
+            about cached metadata.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                  stats:
+                    type: object
+                    properties:
+                      data:
+                        type: object
+                        additionalProperties: true
+                      files:
+                        type: object
+                        additionalProperties: true
+              examples:
+                stats:
+                  summary: After fetching one chunk
+                  value:
+                    stats:
+                      data:
+                        newest-file: hello.txt
+                        newest-ts: "2026-12-12T17:51:11.563949546Z"
+                        oldest-file: hello.txt
+                        oldest-ts: "2026-12-12T17:51:11.563949546Z"
+                        total-chunks: 1
+                        total-size: 13
+                      files:
+                        newest-name: ""
+                        newest-ts: "2026-12-12T17:51:17.288907732Z"
+                        oldest-name: ""
+                        oldest-ts: "2026-12-12T17:51:17.288907415Z"
+                        total-dir: 1
+                        total-files: 6
+                    status: ok
+        "404":
+          description: "**No cache remote has been used yet.**"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                notRegistered:
+                  summary: Cache backend not active
+                  value:
+                    error: couldn't find method "cache/stats"
+                    input: {}
+                    path: cache/stats
+                    status: 404
   /backend/command:
     post:
       operationId: backend_command
