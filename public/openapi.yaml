@@ -9984,114 +9984,33 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
-  /options/get:
-    post:
-      operationId: options_get
-      tags:
-        - Options
-      summary: Get current options
-      description: >-
-        Returns the current values of all global rclone options, or only specific
-        option blocks if you provide a comma-separated list of block names. Use
-        options/blocks to discover available block names. Useful for inspecting
-        the current runtime configuration.
-      requestBody:
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                blocks:
-                  type: string
-                  examples:
-                    - main,filter
-      responses:
-        "200":
-          description: Success.
-          content:
-            application/json:
-              schema:
-                type: object
-                description: "Map of option block names to their current values."
-                additionalProperties:
-                  type: object
-  /options/set:
-    post:
-      operationId: options_set
-      tags:
-        - Options
-      summary: Set global options
-      description: >-
-        Sets global rclone options at runtime without restarting the server. Pass
-        option blocks as keys with their values as nested objects. Changes take
-        effect immediately for subsequent operations. Use options/get first to
-        see the current values and expected structure.
-      responses:
-        "200":
-          description: Success.
-          content:
-            application/json:
-              schema:
-                type: object
-                description: "Empty response on success."
-      requestBody:
-        content:
-          application/json:
-            schema:
-              type: object
-            example:
-
-  /options/info:
-    post:
-      operationId: options_info
-      tags:
-        - Options
-      summary: Get option metadata
-      description: >-
-        Returns metadata about all available options as arrays of Option
-        blocks. Each Option block describes a single configuration flag,
-        including its name, type, default value, help text, validation
-        constraints, and predefined example values. Use this to build
-        dynamic configuration UIs or to understand what each option does
-        before changing it with options/set. Also see config/providers for
-        backend-specific option metadata in the same format.
-      requestBody:
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                blocks:
-                  type: string
-      responses:
-        "200":
-          description: Success.
-          content:
-            application/json:
-              schema:
-                type: object
-                description: >-
-                  Map of option block names (e.g. "main", "filter", "rc") to
-                  arrays of Option metadata objects. Each Option describes a
-                  single configuration flag.
-                additionalProperties:
-                  type: array
-                  items:
-                    $ref: "#/components/schemas/OptionInfo"
   /options/blocks:
     post:
       operationId: options_blocks
       tags:
         - Options
-      summary: List option blocks
-      description: >-
-        Returns the names of all available option blocks (e.g., "main", "filter",
-        "rc"). These block names can be passed to options/get, options/set, and
-        options/info to work with specific groups of options rather than all
-        options at once.
+      summary: List option block names
+      description: |
+        Lists the **option blocks**, the groups that rclone's global settings are
+        organised in. Use the names with `options/get`, `options/info` and `options/set`.
+
+        Common ones: `main` (transfers, checksum, retries, log level…), `filter`
+        (include/exclude, age, size), `vfs`, `mount`, `log`, `rc`, `http`, and the serve
+        protocols (`webdav`, `ftp`, `sftp`, `s3`, `nfs`, `dlna`, `restic`).
+      security:
+        - basicAuth: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+            examples:
+              empty:
+                summary: No parameters needed
+                value: {}
       responses:
         "200":
-          description: Success.
+          description: "**Block names** (unordered)."
           content:
             application/json:
               schema:
@@ -10101,27 +10020,398 @@ paths:
                     type: array
                     items:
                       type: string
+              examples:
+                blocks:
+                  summary: rclone v1.76.1
+                  value:
+                    options: [s3, vfs, mount, dlna, nfs, http, main, filter, log, restic, proxy, ftp, webdav, rc, sftp]
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /options/get:
+    post:
+      operationId: options_get
+      tags:
+        - Options
+      summary: Read current global option values
+      description: |
+        Returns the **current values of global options**, grouped by block. Values use
+        rclone's internal field names (`Transfers`, `CheckSum`, `MaxAge`…) and raw units:
+        durations in **nanoseconds**, sizes in **bytes**, enums often as numbers.
+
+        - `blocks`: comma-separated list (`"main,filter"`). Omit for all blocks.
+        - Shows the *global* values. To see what a call with `_config`/`_filter` would use,
+          call `options/local` with those parameters.
+
+        **CLI:** `rclone rc options/get blocks=main`
+      security:
+        - basicAuth: []
       requestBody:
         content:
           application/json:
             schema:
               type: object
-            example:
+              properties:
+                blocks:
+                  type: string
+                  description: Comma-separated block names. Empty/omitted = all.
+            examples:
+              main:
+                summary: Main options only
+                value:
+                  blocks: main
+              filterVfs:
+                summary: Filter and VFS blocks
+                value:
+                  blocks: filter,vfs
+              all:
+                summary: Every block (large)
+                value: {}
+      responses:
+        "200":
+          description: |
+            **Option values by block.** Tip: `9223372036854775807` as a duration means
+            "off/unlimited"; `-1` for sizes means "no limit".
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties:
+                  type: object
+                  additionalProperties: true
+              examples:
+                main:
+                  summary: main block (trimmed)
+                  value:
+                    main:
+                      LogLevel: NOTICE
+                      DryRun: false
+                      CheckSum: false
+                      SizeOnly: false
+                      IgnoreExisting: false
+                      Checkers: 8
+                      Transfers: 4
+                      ConnectTimeout: 60000000000
+                      Timeout: 300000000000
+                      Retries: 3
+                      LowLevelRetries: 10
+                      MaxDelete: -1
+                      BufferSize: 16777216
+                      BwLimit: ""
+                      UserAgent: rclone/v1.76.1
+                      MultiThreadStreams: 4
+                filter:
+                  summary: filter block (trimmed)
+                  value:
+                    filter:
+                      DeleteExcluded: false
+                      FilterRule: []
+                      FilterFrom: []
+                      ExcludeRule: []
+                      ExcludeFrom: []
+                      IncludeRule: []
+                      IncludeFrom: []
+                      ExcludeFile: []
+                      FilesFrom: []
+                      FilesFromRaw: []
+                      MinAge: 9223372036854775807
+                      MaxAge: 9223372036854775807
+                      MinSize: -1
+                      MaxSize: -1
+                      IgnoreCase: false
+                      HashFilter: ""
+                mount:
+                  summary: mount block (trimmed)
+                  value:
+                    mount:
+                      DebugFUSE: false
+                      AllowNonEmpty: false
+                      AllowRoot: false
+                      AllowOther: false
+                      DefaultPermissions: false
+                      WritebackCache: false
+                      Daemon: false
+                      MaxReadAhead: 131072
+                      AttrTimeout: 1000000000
+                      VolumeName: ""
+                      NoAppleDouble: true
+                      AsyncRead: true
+                      NetworkMode: false
+                      DirectIO: false
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /options/info:
+    post:
+      operationId: options_info
+      tags:
+        - Options
+      summary: Describe every global option (for building UIs)
+      description: |
+        Returns **metadata for each option**: CLI name, RC field name, help text, type,
+        default, current value, allowed values, groups… in the same
+        [option block](#model/optioninfo) format as `config/providers`.
+
+        Map between names: `Name` is the CLI flag (`transfers` → `--transfers`, also the
+        flat RC parameter name) and `FieldName` is the key used by `options/get`/`set` and
+        `_config` (`Transfers`).
+
+        **CLI:** `rclone rc options/info blocks=main`
+      security:
+        - basicAuth: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                blocks:
+                  type: string
+                  description: Comma-separated block names. Empty/omitted = all.
+            examples:
+              rc:
+                summary: Options of the rc block
+                value:
+                  blocks: rc
+              main:
+                summary: Options of the main block
+                value:
+                  blocks: main
+      responses:
+        "200":
+          description: "**Arrays of option descriptions**, keyed by block."
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties:
+                  type: array
+                  items:
+                    $ref: "#/components/schemas/OptionInfo"
+              examples:
+                rc:
+                  summary: rc block (first entry)
+                  value:
+                    rc:
+                      - Name: rc
+                        FieldName: Enabled
+                        Help: Enable the remote control server
+                        Groups: RC
+                        Default: false
+                        Value: null
+                        Hide: 0
+                        Required: false
+                        IsPassword: false
+                        NoPrefix: true
+                        Advanced: false
+                        Exclusive: false
+                        Sensitive: false
+                        DefaultStr: "false"
+                        ValueStr: "false"
+                        Type: bool
+                logLevel:
+                  summary: An enum option with Examples
+                  value:
+                    main:
+                      - Name: log_level
+                        FieldName: LogLevel
+                        Help: Log level DEBUG|INFO|NOTICE|ERROR
+                        Groups: Logging
+                        Default: 5
+                        Value: null
+                        Examples:
+                          - Value: EMERGENCY
+                            Help: ""
+                          - Value: ALERT
+                            Help: ""
+                          - Value: CRITICAL
+                            Help: ""
+                          - Value: ERROR
+                            Help: ""
+                          - Value: WARNING
+                            Help: ""
+                          - Value: NOTICE
+                            Help: ""
+                          - Value: INFO
+                            Help: ""
+                          - Value: DEBUG
+                            Help: ""
+                          - Value: OFF
+                            Help: ""
+                        Hide: 0
+                        Required: true
+                        IsPassword: false
+                        NoPrefix: true
+                        Advanced: false
+                        Exclusive: true
+                        Sensitive: false
+                        DefaultStr: NOTICE
+                        ValueStr: NOTICE
+                        Type: LogLevel
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /options/set:
+    post:
+      operationId: options_set
+      tags:
+        - Options
+      summary: Change global options at runtime
+      description: |
+        **Changes global options** for every later call, without restarting rclone.
+        The body is `{ "<block>": { "<FieldName>": <value>, … }, … }`. Only include what you
+        want to change.
+
+        - Values can use friendly formats: `"DEBUG"` for log level, `"1d"` for durations,
+          `"100M"` for sizes, `"off"` to disable.
+        - Changes are **not saved**: they're lost on restart.
+        - ⚠️ **Unknown keys are silently ignored** (typos won't error!). Verify with `options/get`.
+        - Some options only take effect for new operations/servers, and a few are read only
+          at startup.
+
+        To change options for a single call, prefer `_config` / `_filter`.
+
+        **CLI:** `rclone rc options/set --json '{"main": {"LogLevel": "DEBUG"}}'`
+      security:
+        - basicAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: Option blocks with the fields to change.
+              additionalProperties:
+                type: object
+                additionalProperties: true
+              properties:
+                main:
+                  $ref: "#/components/schemas/ConfigOverrides"
+                filter:
+                  $ref: "#/components/schemas/FilterOptions"
+                vfs:
+                  $ref: "#/components/schemas/VfsOptions"
+                mount:
+                  $ref: "#/components/schemas/MountOptions"
+            examples:
+              debug:
+                summary: Turn on debug logging (-vv)
+                value:
+                  main:
+                    LogLevel: DEBUG
+              normalLog:
+                summary: Back to normal logging
+                value:
+                  main:
+                    LogLevel: NOTICE
+              transfers:
+                summary: More parallel transfers + global filter
+                value:
+                  main:
+                    Transfers: 8
+                  filter:
+                    MaxAge: 1d
+              reset:
+                summary: Undo the previous example
+                value:
+                  main:
+                    Transfers: 4
+                  filter:
+                    MaxAge: "off"
+              vfsDefault:
+                summary: Default VFS cache mode for new mounts/servers
+                value:
+                  vfs:
+                    CacheMode: writes
+      responses:
+        "200":
+          description: "**Applied** (unknown keys silently ignored)."
+          content:
+            application/json:
+              schema:
+                type: object
+              examples:
+                done:
+                  summary: Done
+                  value: {}
+        "500":
+          description: "**Unknown block** or a value of the wrong type/format."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                badBlock:
+                  summary: Unknown block
+                  value:
+                    error: unknown option block "nosuchblock"
+                    input:
+                      nosuchblock:
+                        a: 1
+                    path: options/set
+                    status: 500
+                badValue:
+                  summary: Wrong value type
+                  value:
+                    error: 'failed to write options from block "main": Reshape failed to Unmarshal: json: cannot unmarshal string into Go struct field ConfigInfo.Transfers of type int'
+                    input:
+                      main:
+                        Transfers: lots
+                    path: options/set
+                    status: 500
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
 
   /options/local:
     post:
       operationId: options_local
       tags:
         - Options
-      summary: Get local options
-      description: >-
-        Returns the local (connection-specific) config and filter options that may
-        override global settings. Use this to check if any per-connection overrides
-        are active, which is helpful for debugging unexpected behavior in filtered
-        operations.
+      summary: Show the options this call would use
+      description: |
+        Returns the **effective `config` and `filter` options for this very call**: the
+        global values merged with any `_config` / `_filter` (or flat `transfers`,
+        `include`…) you send.
+
+        It's a debugging tool: send the same overrides you plan to use with `sync/copy`
+        and check rclone understood them.
+      security:
+        - basicAuth: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SpecialParams"
+            examples:
+              nested:
+                summary: Check _config/_filter parsing
+                value:
+                  _config:
+                    DryRun: true
+                    Transfers: 2
+                  _filter:
+                    MaxSize: 1M
+                    IncludeRule:
+                      - "*.txt"
+              flat:
+                summary: Same with flat CLI-style names
+                value:
+                  dry_run: true
+                  transfers: 2
+                  max_size: 1M
+                  include:
+                    - "*.txt"
       responses:
         "200":
-          description: Success.
+          description: "**Effective options**: `config` (main block) and `filter`. Sizes in bytes, durations in ns."
           content:
             application/json:
               schema:
@@ -10129,14 +10419,30 @@ paths:
                 properties:
                   config:
                     type: object
+                    additionalProperties: true
                   filter:
                     type: object
-      requestBody:
-        content:
-          application/json:
-            schema:
-              type: object
-            example:
+                    additionalProperties: true
+              examples:
+                overridden:
+                  summary: Overrides applied (trimmed)
+                  value:
+                    config:
+                      LogLevel: NOTICE
+                      DryRun: true
+                      Checkers: 8
+                      Transfers: 2
+                    filter:
+                      IncludeRule:
+                        - "*.txt"
+                      ExcludeRule: []
+                      MinSize: -1
+                      MaxSize: 1048576
+                      MaxAge: 9223372036854775807
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
   /cache/expire:
     post:
       operationId: cache_expire
