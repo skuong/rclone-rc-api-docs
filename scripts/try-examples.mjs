@@ -45,6 +45,7 @@ const SKIP = {
   "operations/rmdirs": "deletes folders",
   "operations/movefile": "moves sample files",
   "operations/settier": "needs a tiered backend",
+  "operations/index": "writes index.html files into the sample data",
   "operations/copyurl": "downloads from the internet",
   "operations/uploadfile": "needs multipart/form-data",
   "sync/move": "moves sample files",

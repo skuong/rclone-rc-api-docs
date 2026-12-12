@@ -37,21 +37,27 @@ services:
       - webdav-data:/srv
     restart: unless-stopped
 
-  # One-shot job: copies sample files and the config into volumes (only if
-  # they're not there yet) and creates the "playground" bucket.
+  # One-shot job: copies the config and sample files into volumes (only if
+  # they're not there yet), creates the "playground" bucket and puts the
+  # sample files in it and on the WebDAV server.
   seed:
     image: rclone/rclone:latest
     depends_on:
       - s3server
+      - webdav
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |
         set -e
         [ -f /config/rclone/rclone.conf ] || cp /seed/rclone.conf /config/rclone/rclone.conf
         [ -f /data/hello.txt ] || cp -r /seed/sample-data/. /data/
-        until rclone --config /config/rclone/rclone.conf mkdir s3:playground 2>/dev/null; do
+        export RCLONE_CONFIG=/config/rclone/rclone.conf
+        until rclone mkdir s3:playground 2>/dev/null; do
           echo "waiting for the s3 server..."; sleep 1
         done
+        # put the sample files in the bucket and on the WebDAV server too
+        rclone copy /seed/sample-data s3:playground
+        rclone copy /seed/sample-data webdav:
         echo "playground seeded"
     volumes:
       - ./playground:/seed:ro
