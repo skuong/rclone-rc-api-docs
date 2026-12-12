@@ -1507,21 +1507,6 @@ components:
             - "[::]:4321"
         params:
           type: object
-    ConfigPaths:
-      type: object
-      properties:
-        cache:
-          type: string
-          examples:
-            - /home/user/.cache/rclone
-        config:
-          type: string
-          examples:
-            - /home/user/.config/rclone/rclone.conf
-        temp:
-          type: string
-          examples:
-            - /tmp
 paths:
   /rc/noop:
     post:
@@ -3041,303 +3026,20 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
-  /config/create:
-    post:
-      operationId: config_create
-      tags:
-        - Config
-      summary: Create a new remote
-      description: >-
-        Creates a new remote configuration with the given name and type. Pass
-        provider-specific parameters (like access keys, regions, or bucket names)
-        in the parameters object. Set opt.nonInteractive to true when calling via
-        the API to avoid prompts. If the remote name already exists, this will fail.
-      security:
-        - basicAuth: []
-      requestBody:
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                name:
-                  type: string
-                  examples:
-                    - Cat pics
-                type:
-                  type: string
-                  examples:
-                    - s3
-                parameters:
-                  type: object
-                  additionalProperties:
-                    type: string
-                opt:
-                  type: object
-                  properties:
-                    obscure:
-                      type: boolean
-                    noObscure:
-                      type: boolean
-                    nonInteractive:
-                      type: boolean
-              required:
-                - name
-                - type
-            example:
-              name: Cat pics
-              type: s3
-              parameters:
-                provider: Cloudflare
-                access_key_id: AKIAIOSFODNN7EXAMPLE
-                secret_access_key: your-secret-access-key
-                region: "auto"
-                endpoint: https://ACCOUNT_ID.r2.cloudflarestorage.com/my-cat-pics
-                acl: private
-              opt:
-                nonInteractive: true
-      responses:
-        "200":
-          description: Success.
-          content:
-            application/json:
-              schema:
-                type: object
-                description: "Empty response on success."
-        "400":
-          description: Missing required parameter.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/BadRequestResponse"
-        "403":
-          description: Authentication required.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ForbiddenResponse"
-        "500":
-          description: Error.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-  /config/update:
-    post:
-      operationId: config_update
-      tags:
-        - Config
-      summary: Update an existing remote
-      description: >-
-        Updates the configuration of an existing remote. Only the parameters you
-        specify will be changed; other settings remain untouched. The remote must
-        already exist or the call will fail. Use config/get first to see the
-        current configuration if needed.
-      security:
-        - basicAuth: []
-      requestBody:
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                name:
-                  type: string
-                parameters:
-                  type: object
-                opt:
-                  type: object
-              required:
-                - name
-      responses:
-        "200":
-          description: Success.
-          content:
-            application/json:
-              schema:
-                type: object
-                description: "Empty response on success."
-        "400":
-          description: Missing required parameter.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/BadRequestResponse"
-        "403":
-          description: Authentication required.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ForbiddenResponse"
-        "500":
-          description: Error.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-  /config/delete:
-    post:
-      operationId: config_delete
-      tags:
-        - Config
-      summary: Delete a remote
-      description: >-
-        Permanently deletes a remote configuration by name. This only removes
-        the remote from rclone's config file — it does not delete any files stored
-        on the remote itself. This action cannot be undone.
-      security:
-        - basicAuth: []
-      requestBody:
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                name:
-                  type: string
-                  examples:
-                    - myremote
-              required:
-                - name
-      responses:
-        "200":
-          description: Success.
-          content:
-            application/json:
-              schema:
-                type: object
-                description: "Empty response on success."
-        "400":
-          description: Missing required parameter.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/BadRequestResponse"
-        "403":
-          description: Authentication required.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ForbiddenResponse"
-        "500":
-          description: Error.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-  /config/get:
-    post:
-      operationId: config_get
-      tags:
-        - Config
-      summary: Get a remote's config
-      description: >-
-        Returns the full configuration for a specific remote, including its type
-        and all provider-specific parameters. Note that password fields are returned
-        in obscured form. Returns an error if the remote does not exist.
-      security:
-        - basicAuth: []
-      requestBody:
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                name:
-                  type: string
-                  examples:
-                    - myremote
-              required:
-                - name
-      responses:
-        "200":
-          description: Success.
-          content:
-            application/json:
-              schema:
-                type: object
-                additionalProperties:
-                  type: string
-              examples:
-                - type: s3
-                  provider: AWS
-                  region: us-east-1
-        "400":
-          description: Missing required parameter.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/BadRequestResponse"
-        "403":
-          description: Authentication required.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ForbiddenResponse"
-        "500":
-          description: Error.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-  /config/dump:
-    post:
-      operationId: config_dump
-      tags:
-        - Config
-      summary: Dump all remote configs
-      description: >-
-        Returns the complete configuration for every remote in one response.
-        Useful for backing up your rclone config or building a UI that shows
-        all configured remotes. Password fields are returned in obscured form.
-      security:
-        - basicAuth: []
-      responses:
-        "200":
-          description: Success.
-          content:
-            application/json:
-              schema:
-                type: object
-                additionalProperties:
-                  type: object
-                  additionalProperties:
-                    type: string
-              examples:
-                - my-s3:
-                  type: s3
-                  region: us-east-1
-                - my-drive:
-                  type: drive
-        "403":
-          description: Authentication required.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ForbiddenResponse"
-        "500":
-          description: Error.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-      requestBody:
-        content:
-          application/json:
-            schema:
-              type: object
-            example:
-
   /config/listremotes:
     post:
       operationId: config_listremotes
       tags:
         - Config
-      summary: List all remote names
-      description: >-
-        Returns an array containing just the names of all configured remotes,
-        without their configuration details. Use this for a quick overview of
-        available remotes, then call config/get for details on a specific one.
+      summary: List configured remotes
+      description: |
+        Returns the **names of all remotes**: those in the config file plus those defined
+        by environment variables (`RCLONE_CONFIG_<NAME>_TYPE=...`).
+
+        Names are returned without the trailing colon. Add `:` to use one as an `fs`
+        (`"minio"` → `"minio:"`).
+
+        **CLI:** `rclone listremotes`
       security:
         - basicAuth: []
       requestBody:
@@ -3345,11 +3047,13 @@ paths:
           application/json:
             schema:
               type: object
-            example:
-
+            examples:
+              empty:
+                summary: No parameters needed
+                value: {}
       responses:
         "200":
-          description: Success.
+          description: "**Remote names.** Empty array if no remotes are configured."
           content:
             application/json:
               schema:
@@ -3360,36 +3064,61 @@ paths:
                     items:
                       type: string
               examples:
-                - remotes:
-                    - my-s3
-                    - my-drive
-                    - my-dropbox
-        "403":
-          description: Authentication required.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ForbiddenResponse"
+                playground:
+                  summary: Docker playground remotes
+                  value:
+                    remotes:
+                      - data
+                      - mem
+                      - minio
+                      - secret
+                      - webdav
+                none:
+                  summary: No remotes configured
+                  value:
+                    remotes: []
         "500":
-          description: Error.
+          description: |
+            **Config can't be read**: it is encrypted and rclone has no (correct) password.
+            Start rclone with `RCLONE_CONFIG_PASS` set, or call `config/unlock`. Without
+            `--ask-password=false` the message is `Failed to read line: EOF` (rclone tried
+            to prompt on its terminal).
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ErrorResponse"
-  /config/password:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                encrypted:
+                  summary: Encrypted config, no password
+                  value:
+                    error: 'panic received: fatal error: Failed to load config file "/config/rclone/rclone.conf": unable to decrypt configuration and not allowed to ask for password - set RCLONE_CONFIG_PASS to your configuration password'
+                    input: {}
+                    path: config/listremotes
+                    status: 500
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /config/get:
     post:
-      operationId: config_password
+      operationId: config_get
       tags:
         - Config
-      summary: Set password parameters
-      description: >-
-        Sets password-type parameters on a remote. The passwords you provide are
-        automatically obscured before being stored, so you should pass them in
-        plaintext. Use this instead of config/update when setting password fields
-        to avoid double-obscuring.
+      summary: Get one remote's configuration
+      description: |
+        Returns **all settings of one remote** as stored in the config file. Password-type
+        values are returned **obscured** (not plain text), but tokens and other secrets are
+        returned as-is. Treat the response as sensitive.
+
+        ⚠️ An unknown name returns **200 with `{}`**, not an error. Check for an empty
+        object (or a missing `type`).
+
+        **CLI:** `rclone config show <name>`
       security:
         - basicAuth: []
       requestBody:
+        required: true
         content:
           application/json:
             schema:
@@ -3397,75 +3126,705 @@ paths:
               properties:
                 name:
                   type: string
-                parameters:
-                  type: object
+                  description: Remote name, without the colon.
               required:
                 - name
-                - parameters
+            examples:
+              minio:
+                summary: Get the playground's MinIO remote
+                value:
+                  name: minio
       responses:
         "200":
-          description: Success.
+          description: "**The remote's key/value settings.** Always includes `type`. `{}` if the remote doesn't exist."
           content:
             application/json:
               schema:
                 type: object
-                description: "Empty response on success."
+                additionalProperties:
+                  type: string
+              examples:
+                minio:
+                  summary: An S3 (MinIO) remote
+                  value:
+                    type: s3
+                    provider: Minio
+                    access_key_id: minioadmin
+                    secret_access_key: minioadminpass
+                    endpoint: http://minio:9000
+                    region: us-east-1
+                sftp:
+                  summary: Password values come back obscured
+                  value:
+                    type: sftp
+                    host: example.com
+                    user: me
+                    pass: RsfpqpVJ7DHFplDZpLMFVZ7rm20surKiUw
+                notFound:
+                  summary: Unknown remote name
+                  value: {}
         "400":
-          description: Missing required parameter.
+          description: "**`name` missing.**"
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/BadRequestResponse"
+                $ref: "#/components/schemas/RcError"
+              examples:
+                missing:
+                  summary: Missing name
+                  value:
+                    error: Didn't find key "name" in input
+                    input: {}
+                    path: config/get
+                    status: 400
+        "401":
+          $ref: "#/components/responses/Unauthorized"
         "403":
-          description: Authentication required.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ForbiddenResponse"
-        "500":
-          description: Error.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-  /config/paths:
+          $ref: "#/components/responses/Forbidden"
+
+  /config/dump:
     post:
-      operationId: config_paths
+      operationId: config_dump
       tags:
         - Config
-      summary: Get config file paths
-      description: >-
-        Returns the filesystem paths that rclone uses for its configuration file,
-        cache directory, and temporary files directory. Useful for locating the
-        config file or understanding where rclone stores cached data on disk.
-      responses:
-        "200":
-          description: Success.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ConfigPaths"
+      summary: Dump the whole config
+      description: |
+        Returns **every remote and its settings** in one object (keys = remote names).
+        Same format as `config/get`, for all remotes at once.
+
+        ⚠️ Contains all your credentials. Never expose this to untrusted clients.
+
+        **CLI:** `rclone config dump`
+      security:
+        - basicAuth: []
       requestBody:
         content:
           application/json:
             schema:
               type: object
-            example:
+            examples:
+              empty:
+                summary: No parameters needed
+                value: {}
+      responses:
+        "200":
+          description: "**All remotes.** `{}` if the config is empty."
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties:
+                  type: object
+                  additionalProperties:
+                    type: string
+              examples:
+                playground:
+                  summary: Docker playground config
+                  value:
+                    data:
+                      type: alias
+                      remote: /data
+                    mem:
+                      type: memory
+                    minio:
+                      type: s3
+                      provider: Minio
+                      access_key_id: minioadmin
+                      secret_access_key: minioadminpass
+                      endpoint: http://minio:9000
+                      region: us-east-1
+                    secret:
+                      type: crypt
+                      remote: data:encrypted
+                      password: I5UCFEtYAW8K4UWT8FQ-Q_6bFmW1GCLa1fY
+                      password2: HR92bxHPGHfeLLNkrqv1EpdkeRYMoVVNreClAJO6tA
+                    webdav:
+                      type: webdav
+                      url: http://webdav:8080
+                      vendor: rclone
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /config/create:
+    post:
+      operationId: config_create
+      tags:
+        - Config
+      summary: Create a remote
+      description: |
+        **Creates a new remote** in the config file. Same as `rclone config create`.
+
+        | Parameter | Meaning |
+        |---|---|
+        | `name` | New remote's name (letters, numbers, `_`, `-`, `.`, `+`, `@`, space) |
+        | `type` | Backend type: `s3`, `drive`, `sftp`, `webdav`, `alias`, `crypt`… (`config/providers` lists them) |
+        | `parameters` | **Required** (send `{}` if none). Backend options, e.g. `{"provider": "Minio", "endpoint": "…"}`. Option names are in `config/providers` → `Options[].Name` |
+        | `opt` | How to run the config process (see `ConfigOpt`) |
+
+        **Passwords:** values of password options (`IsPassword: true`, e.g. sftp `pass`,
+        crypt `password`) are obscured automatically before saving. If you already
+        obscured them with `core/obscure`, send `opt: {"noObscure": true}`.
+
+        **Backends that need interaction (OAuth, choices):** Google Drive, OneDrive,
+        Dropbox… ask questions during setup. Send `opt: {"nonInteractive": true}` and
+        rclone returns the **next question** instead of waiting on its terminal. Answer it
+        by calling `config/create` again with `opt: {"nonInteractive": true, "continue": true,
+        "state": "<State>", "result": "<answer>"}`. Repeat until the response is `{}`.
+
+        ⚠️ An existing remote with the same name is **overwritten**. A failed create can
+        leave a stub entry (e.g. `[x] type = nosuch`). Remove it with `config/delete`.
+
+        **CLI:** `rclone config create mys3 s3 provider=Minio endpoint=http://minio:9000`
+      security:
+        - basicAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  description: Name of the new remote.
+                type:
+                  type: string
+                  description: Backend type.
+                parameters:
+                  type: object
+                  additionalProperties: true
+                  description: Backend options (`key: value`).
+                opt:
+                  $ref: "#/components/schemas/ConfigOpt"
+              required:
+                - name
+                - type
+                - parameters
+            examples:
+              alias:
+                summary: Alias to a local folder (simplest)
+                description: Creates `photos:` pointing at `/data/photos`.
+                value:
+                  name: photos
+                  type: alias
+                  parameters:
+                    remote: /data/photos
+              minio:
+                summary: S3-compatible storage (MinIO)
+                value:
+                  name: mys3
+                  type: s3
+                  parameters:
+                    provider: Minio
+                    access_key_id: minioadmin
+                    secret_access_key: minioadminpass
+                    endpoint: http://minio:9000
+                    region: us-east-1
+              sftp:
+                summary: SFTP with a password (auto-obscured)
+                value:
+                  name: sftpbox
+                  type: sftp
+                  parameters:
+                    host: example.com
+                    user: me
+                    pass: plainpass
+              crypt:
+                summary: Encrypted remote on top of another remote
+                value:
+                  name: vault
+                  type: crypt
+                  parameters:
+                    remote: data:vault
+                    password: my-long-passphrase
+              driveNonInteractive:
+                summary: "Google Drive: start a non-interactive session"
+                description: Returns the first question to answer (see the "question" response example).
+                value:
+                  name: gdrive
+                  type: drive
+                  parameters:
+                    scope: drive
+                  opt:
+                    nonInteractive: true
+              driveContinue:
+                summary: "Google Drive: answer the previous question"
+                value:
+                  name: gdrive
+                  type: drive
+                  parameters: {}
+                  opt:
+                    nonInteractive: true
+                    continue: true
+                    state: client_id_warning
+                    result: "false"
+      responses:
+        "200":
+          description: |
+            **Created** (`{}`), or, in non-interactive mode, the **next question** to answer:
+            `State` (send back as `opt.state`), `Option` (what is asked, with help,
+            type, default and allowed `Examples`) and `Error` (problem with your last answer).
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: object
+                    maxProperties: 0
+                    description: Remote created; no more questions.
+                  - $ref: "#/components/schemas/ConfigQuestion"
+              examples:
+                created:
+                  summary: Remote created
+                  value: {}
+                question:
+                  summary: Non-interactive mode asks a question
+                  value:
+                    Error: ""
+                    Option:
+                      Advanced: false
+                      Default: ""
+                      DefaultStr: ""
+                      Exclusive: false
+                      FieldName: ""
+                      Help: Google Application Client Id
+                      Hide: 0
+                      IsPassword: false
+                      Name: client_id
+                      NoPrefix: false
+                      Required: true
+                      Sensitive: false
+                      Type: string
+                      Value: null
+                      ValueStr: ""
+                    Result: ""
+                    State: client_id_set
+        "400":
+          description: "**Required parameter missing** (`name`, `type` or `parameters`, which is required even if empty)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                noName:
+                  summary: Missing name
+                  value:
+                    error: Didn't find key "name" in input
+                    input:
+                      type: alias
+                    path: config/create
+                    status: 400
+                noParameters:
+                  summary: Missing parameters (send {} if you have none)
+                  value:
+                    error: Didn't find key "parameters" in input
+                    input:
+                      name: scratch
+                      type: memory
+                    path: config/create
+                    status: 400
+        "500":
+          description: "**Creation failed**: unknown backend type, invalid name, or a backend-specific validation error."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                badType:
+                  summary: Unknown backend type
+                  value:
+                    error: couldn't find backend for type "nosuch"
+                    input:
+                      name: x
+                      parameters: {}
+                      type: nosuch
+                    path: config/create
+                    status: 500
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /config/update:
+    post:
+      operationId: config_update
+      tags:
+        - Config
+      summary: Update a remote's settings
+      description: |
+        **Changes or adds settings** on an existing remote. Only the keys you send are
+        changed; everything else stays. Takes the same `opt` as `config/create`
+        (including the non-interactive question flow, e.g. to re-run OAuth with
+        `parameters: {"config_refresh_token": "true"}`).
+
+        To *remove* keys use `config/unset`. After changing a remote that is already in
+        use, call `fscache/clear` so the next call uses the new settings.
+
+        **CLI:** `rclone config update mys3 region=eu-west-1`
+      security:
+        - basicAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  description: Existing remote's name.
+                parameters:
+                  type: object
+                  additionalProperties: true
+                  description: Settings to change or add.
+                opt:
+                  $ref: "#/components/schemas/ConfigOpt"
+              required:
+                - name
+                - parameters
+            examples:
+              region:
+                summary: Change the S3 region
+                value:
+                  name: minio
+                  parameters:
+                    region: eu-west-1
+              description:
+                summary: Add a description to a remote
+                value:
+                  name: data
+                  parameters:
+                    description: Sample files for the playground
+      responses:
+        "200":
+          description: "**Updated** (`{}`), or the next question in non-interactive mode (see `config/create`)."
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: object
+                    maxProperties: 0
+                  - $ref: "#/components/schemas/ConfigQuestion"
+              examples:
+                updated:
+                  summary: Settings saved
+                  value: {}
+        "400":
+          description: "**Required parameter missing** (`name` or `parameters`)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                missing:
+                  summary: Missing parameters
+                  value:
+                    error: Didn't find key "parameters" in input
+                    input:
+                      name: minio
+                    path: config/update
+                    status: 400
+        "500":
+          description: "**Remote doesn't exist** (rclone can't find its `type`) or the new value is invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                notFound:
+                  summary: Unknown remote
+                  value:
+                    error: couldn't find type field in config
+                    input:
+                      name: nope
+                      parameters:
+                        a: b
+                    path: config/update
+                    status: 500
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /config/password:
+    post:
+      operationId: config_password
+      tags:
+        - Config
+      summary: Set password values on a remote
+      description: |
+        **Updates settings and always obscures the values** before saving, even for
+        options that are not marked as passwords. Use it to set a secret on an existing
+        remote from a plain-text value.
+
+        **CLI:** `rclone config password sftpbox pass=newpass`
+      security:
+        - basicAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  description: Remote name.
+                parameters:
+                  type: object
+                  additionalProperties:
+                    type: string
+                  description: Keys to set, with plain-text values.
+              required:
+                - name
+                - parameters
+            examples:
+              sftp:
+                summary: Change an SFTP password
+                value:
+                  name: sftpbox
+                  parameters:
+                    pass: new-plain-password
+      responses:
+        "200":
+          description: "**Saved.** `config/get` now shows the value obscured."
+          content:
+            application/json:
+              schema:
+                type: object
+              examples:
+                done:
+                  summary: Done
+                  value: {}
+        "400":
+          description: "**Required parameter missing.**"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                missing:
+                  summary: Missing parameters
+                  value:
+                    error: Didn't find key "parameters" in input
+                    input:
+                      name: sftpbox
+                    path: config/password
+                    status: 400
+        "500":
+          description: "**Remote doesn't exist.**"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                notFound:
+                  summary: Unknown remote
+                  value:
+                    error: couldn't find type field in config
+                    input:
+                      name: nope
+                      parameters:
+                        pass: x
+                    path: config/password
+                    status: 500
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /config/unset:
+    post:
+      operationId: config_unset
+      tags:
+        - Config
+      summary: Remove keys from a remote
+      description: |
+        **Deletes individual settings** from a remote (the opposite of `config/update`).
+        The response tells you which keys were actually removed; keys that weren't set
+        are ignored.
+
+        **CLI:** `rclone config unset minio region`
+
+        *New in rclone v1.76.*
+      security:
+        - basicAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  description: Remote name.
+                keys:
+                  type: array
+                  items:
+                    type: string
+                  description: Setting names to remove.
+              required:
+                - name
+                - keys
+            examples:
+              region:
+                summary: Remove the region (and a key that doesn't exist)
+                value:
+                  name: minio
+                  keys:
+                    - region
+                    - nokey
+      responses:
+        "200":
+          description: "**Removed.** `removed` lists only the keys that existed and were deleted."
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  removed:
+                    type: array
+                    items:
+                      type: string
+              examples:
+                removed:
+                  summary: One key removed
+                  value:
+                    removed:
+                      - region
+        "400":
+          description: "**Required parameter missing.**"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                missing:
+                  summary: Missing keys
+                  value:
+                    error: Didn't find key "keys" in input
+                    input:
+                      name: minio
+                    path: config/unset
+                    status: 400
+        "500":
+          description: "**Remote doesn't exist.**"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                notFound:
+                  summary: Unknown remote
+                  value:
+                    error: remote "nope" doesn't exist
+                    input:
+                      keys: [a]
+                      name: nope
+                    path: config/unset
+                    status: 500
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /config/delete:
+    post:
+      operationId: config_delete
+      tags:
+        - Config
+      summary: Delete a remote
+      description: |
+        **Removes a remote** from the config file. Only the configuration is deleted.
+        The files stored on that remote are untouched.
+
+        Deleting a name that doesn't exist also returns `{}` (no error).
+
+        **CLI:** `rclone config delete <name>`
+      security:
+        - basicAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  description: Remote to delete.
+              required:
+                - name
+            examples:
+              delete:
+                summary: Delete the "photos" remote
+                value:
+                  name: photos
+      responses:
+        "200":
+          description: "**Deleted** (or it didn't exist)."
+          content:
+            application/json:
+              schema:
+                type: object
+              examples:
+                done:
+                  summary: Done
+                  value: {}
+        "400":
+          description: "**`name` missing.**"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                missing:
+                  summary: Missing name
+                  value:
+                    error: Didn't find key "name" in input
+                    input: {}
+                    path: config/delete
+                    status: 400
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
 
   /config/providers:
     post:
       operationId: config_providers
       tags:
         - Config
-      summary: List available providers
-      description: >-
-        Returns a list of all storage providers (backends) that this rclone build
-        supports, along with their configuration options and descriptions. Use this
-        to dynamically build a remote creation form or to check which providers
-        are available.
+      summary: List storage backends and their options
+      description: |
+        Returns **every backend type rclone supports** (70+: s3, drive, sftp, webdav,
+        crypt…) with all of its configuration options. It's everything you need to build
+        a "create remote" form.
+
+        For each provider: `Name` (use as `type` in `config/create`), `Description`,
+        `Prefix`, `Options` (array of [option blocks](#model/optioninfo)), `CommandHelp`
+        (backend commands for `backend/command`), `Aliases`, `Hide`, `MetadataInfo` and
+        `Overview` (tier, maintainers, features…).
+
+        The response is large (~1 MB). Cache it in your client.
+
+        **CLI:** `rclone config providers`
+      security:
+        - basicAuth: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+            examples:
+              empty:
+                summary: No parameters needed
+                value: {}
       responses:
         "200":
-          description: Success.
+          description: "**All providers.** The example shows only the `alias` provider."
           content:
             application/json:
               schema:
@@ -3485,40 +3844,77 @@ paths:
                         Options:
                           type: array
                           items:
-                            type: object
+                            $ref: "#/components/schemas/OptionInfo"
                         CommandHelp:
-                          type: array
-                          nullable: true
+                          type:
+                            - array
+                            - "null"
                           items:
                             type: object
                         Aliases:
-                          type: array
-                          nullable: true
+                          type:
+                            - array
+                            - "null"
                           items:
                             type: string
                         Hide:
-                          type: integer
+                          type: boolean
                         MetadataInfo:
+                          type:
+                            - object
+                            - "null"
+                        Overview:
                           type: object
-                          nullable: true
-      requestBody:
-        content:
-          application/json:
-            schema:
-              type: object
-            example:
+              examples:
+                alias:
+                  summary: Response (trimmed to one provider)
+                  value:
+                    providers:
+                      - Name: alias
+                        Description: Alias for an existing remote
+                        Prefix: alias
+                        Options:
+                          - Name: remote
+                            FieldName: ""
+                            Help: "Remote or path to alias.\n\nCan be \"myremote:path/to/dir\", \"myremote:bucket\", \"myremote:\" or \"/local/path\"."
+                            Default: ""
+                            Value: null
+                            Hide: 0
+                            Required: true
+                            IsPassword: false
+                            NoPrefix: false
+                            Advanced: false
+                            Exclusive: false
+                            Sensitive: false
+                            DefaultStr: ""
+                            ValueStr: ""
+                            Type: string
+                        CommandHelp: null
+                        Aliases: null
+                        Hide: false
+                        MetadataInfo: null
+                        Overview:
+                          Backend: alias
+                          Name: Alias
+                          Tier: Tier 1
+                          Maintainers: Core
+                          Virtual: true
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
 
-  /config/setpath:
+  /config/paths:
     post:
-      operationId: config_setpath
+      operationId: config_paths
       tags:
         - Config
-      summary: Set config file path
-      description: >-
-        Changes which configuration file rclone uses. After calling this, all
-        subsequent config operations will read from and write to the new path.
-        The file at the new path must be a valid rclone config file or be empty
-        for a fresh start.
+      summary: Show config, cache and temp paths
+      description: |
+        Returns **where rclone keeps its files**: the config file in use, the cache
+        directory (VFS cache, bisync state…) and the temp directory.
+
+        **CLI:** `rclone config paths`
       security:
         - basicAuth: []
       requestBody:
@@ -3526,51 +3922,124 @@ paths:
           application/json:
             schema:
               type: object
-              properties:
-                path:
-                  type: string
-                  examples:
-                    - /etc/rclone/rclone.conf
-              required:
-                - path
+            examples:
+              empty:
+                summary: No parameters needed
+                value: {}
       responses:
         "200":
-          description: Success.
+          description: "**Paths** on the machine running rclone."
           content:
             application/json:
               schema:
                 type: object
-                description: "Empty response on success."
-        "400":
-          description: Missing required parameter.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/BadRequestResponse"
+                properties:
+                  config:
+                    type: string
+                    description: Config file path.
+                  cache:
+                    type: string
+                    description: Cache root directory.
+                  temp:
+                    type: string
+                    description: Temporary directory.
+              examples:
+                docker:
+                  summary: Docker playground
+                  value:
+                    cache: /root/.cache/rclone
+                    config: /config/rclone/rclone.conf
+                    temp: /tmp
+        "401":
+          $ref: "#/components/responses/Unauthorized"
         "403":
-          description: Authentication required.
+          $ref: "#/components/responses/Forbidden"
+
+  /config/setpath:
+    post:
+      operationId: config_setpath
+      tags:
+        - Config
+      summary: Switch to another config file
+      description: |
+        Tells rclone to **use a different config file** from now on (like `--config`).
+        The file is created when first saved. Remotes from the old file are no longer
+        available, and `config/listremotes` shows the new file's remotes.
+
+        Useful for multi-tenant tools that keep one config per user.
+      security:
+        - basicAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                path:
+                  type: string
+                  description: Path to the config file on the rclone machine.
+              required:
+                - path
+            examples:
+              other:
+                summary: Use another config file
+                value:
+                  path: /config/rclone/other.conf
+      responses:
+        "200":
+          description: "**Switched.** Empty object."
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ForbiddenResponse"
-        "500":
-          description: Error.
+                type: object
+              examples:
+                done:
+                  summary: Done
+                  value: {}
+        "400":
+          description: "**`path` missing.**"
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ErrorResponse"
+                $ref: "#/components/schemas/RcError"
+              examples:
+                missing:
+                  summary: Missing path
+                  value:
+                    error: Didn't find key "path" in input
+                    input: {}
+                    path: config/setpath
+                    status: 400
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
   /config/unlock:
     post:
       operationId: config_unlock
       tags:
         - Config
-      summary: Unlock encrypted config
-      description: >-
-        Unlocks an encrypted rclone configuration file by providing the config
-        password. If your config file is encrypted (set up via rclone config),
-        you must call this before any config operations will work. The password
-        is held in memory for the duration of the rclone session.
+      summary: Unlock an encrypted config file
+      description: |
+        Gives rclone the **password of an encrypted config file** so it can read and
+        write it. Same as typing the password at startup or setting `RCLONE_CONFIG_PASS`.
+
+        Tip: start rclone with `--ask-password=false` so it doesn't block waiting for a
+        password on its terminal before you unlock.
+
+        ⚠️ **Gotchas (tested on v1.76.1):**
+        - The call returns `{}` **even if the password is wrong**. You only find out when
+          the config is next read: e.g. `config/listremotes` then fails with
+          `unable to decrypt configuration`. Verify with a follow-up call.
+        - On an **unencrypted** config it doesn't fail either. rclone adopts the password,
+          and the next config change **encrypts the config file** with it. Only call it when
+          the config really is encrypted.
+      security:
+        - basicAuth: []
       requestBody:
+        required: true
         content:
           application/json:
             schema:
@@ -3578,28 +4047,151 @@ paths:
               properties:
                 configPassword:
                   type: string
+                  description: The config encryption password.
               required:
                 - configPassword
+            examples:
+              unlock:
+                summary: Unlock with a password
+                value:
+                  configPassword: my-config-password
       responses:
         "200":
-          description: Success.
+          description: "**Password stored.** It is not verified here, so check with `config/listremotes`."
           content:
             application/json:
               schema:
                 type: object
-                description: "Empty response on success."
+              examples:
+                done:
+                  summary: Unlocked
+                  value: {}
         "400":
-          description: Missing required parameter.
+          description: "**`configPassword` missing.**"
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/BadRequestResponse"
+                $ref: "#/components/schemas/RcError"
+              examples:
+                missing:
+                  summary: Missing password
+                  value:
+                    error: Didn't find key "configPassword" in input
+                    input: {}
+                    path: config/unlock
+                    status: 400
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /config/oauthstatus:
+    post:
+      operationId: config_oauthstatus
+      tags:
+        - Config
+      summary: Status of the OAuth login server
+      description: |
+        Tells you whether rclone is **waiting for an OAuth browser login** (during
+        `config/create` / `config/update` of Google Drive, OneDrive, Dropbox, Box…).
+        When running, `authUrl` is the URL the user must open to log in.
+
+        A GUI can poll this after starting an OAuth config to show the login link.
+
+        *New in rclone v1.76.*
+      security:
+        - basicAuth: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+            examples:
+              empty:
+                summary: No parameters needed
+                value: {}
+      responses:
+        "200":
+          description: "**Status.** `status` is `running` or `stopped`; `authUrl` only when running."
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    enum:
+                      - running
+                      - stopped
+                  authUrl:
+                    type: string
+                    description: Login URL (only when running).
+              examples:
+                stopped:
+                  summary: No OAuth login in progress
+                  value:
+                    status: stopped
+                running:
+                  summary: Waiting for the user to log in
+                  value:
+                    status: running
+                    authUrl: http://127.0.0.1:53682/auth?state=Wd1eQ8rLq2xG
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /config/oauthstop:
+    post:
+      operationId: config_oauthstop
+      tags:
+        - Config
+      summary: Cancel a pending OAuth login
+      description: |
+        **Stops the OAuth login server** if one is running, to recover from an
+        abandoned or stuck browser login without restarting rclone.
+
+        *New in rclone v1.76.*
+      security:
+        - basicAuth: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+            examples:
+              empty:
+                summary: No parameters needed
+                value: {}
+      responses:
+        "200":
+          description: "**Stopped.**"
+          content:
+            application/json:
+              schema:
+                type: object
+              examples:
+                done:
+                  summary: Done
+                  value: {}
         "500":
-          description: Error.
+          description: "**Nothing to stop**: no OAuth login is in progress."
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ErrorResponse"
+                $ref: "#/components/schemas/RcError"
+              examples:
+                none:
+                  summary: No login in progress
+                  value:
+                    error: no oauth authentication is in progress
+                    input: {}
+                    path: config/oauthstop
+                    status: 500
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
   /operations/list:
     post:
       operationId: operations_list
