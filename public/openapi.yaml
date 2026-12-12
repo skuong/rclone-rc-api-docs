@@ -1494,68 +1494,6 @@ components:
           type: string
           examples:
             - rc/noopauth
-    VersionInfo:
-      type: object
-      properties:
-        version:
-          type: string
-          examples:
-            - v1.73.2
-        decomposed:
-          type: array
-          items:
-            type: integer
-        isGit:
-          type: boolean
-        isBeta:
-          type: boolean
-        os:
-          type: string
-          examples:
-            - linux
-        osKernel:
-          type: string
-          examples:
-            - "6.8.0-86-generic (x86_64)"
-        osVersion:
-          type: string
-          examples:
-            - ubuntu 24.04 (64 bit)
-        osArch:
-          type: string
-          examples:
-            - arm64 (ARMv8 compatible)
-        arch:
-          type: string
-          examples:
-            - arm64
-        goVersion:
-          type: string
-          examples:
-            - go1.26.1
-        linking:
-          type: string
-          examples:
-            - static
-        goTags:
-          type: string
-          examples:
-            - none
-    BandwidthLimit:
-      type: object
-      properties:
-        bytesPerSecond:
-          type: integer
-          examples:
-            - 1048576
-        bytesPerSecondTx:
-          type: integer
-        bytesPerSecondRx:
-          type: integer
-        rate:
-          type: string
-          examples:
-            - 1M
     ServeInfo:
       type: object
       properties:
@@ -1985,50 +1923,115 @@ paths:
       operationId: core_version
       tags:
         - Core
-      summary: Get rclone version info
-      description: >-
-        Returns detailed version information about the running rclone instance,
-        including the version string, OS, CPU architecture, and Go runtime version.
-        Useful for verifying compatibility or logging the rclone version in your
-        application.
-      responses:
-        "200":
-          description: Success.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/VersionInfo"
-              examples:
-                - version: v1.73.2
-                  decomposed:
-                    - 1
-                    - 73
-                    - 2
-                  isGit: false
-                  isBeta: false
-                  os: linux
-                  arch: amd64
-                  goVersion: go1.26.1
+      summary: Get rclone, Go and OS version
+      description: |
+        Returns the **rclone version** and details about the build and the machine it
+        runs on. Public: no authentication needed.
+
+        **Use it to** check feature availability (compare `decomposed` with e.g.
+        `[1, 76, 0]`), show "About" info in a UI, or as a health check.
+
+        **CLI:** `rclone version` / `rclone rc core/version`
+      security: []
       requestBody:
+        description: No parameters.
         content:
           application/json:
             schema:
               type: object
-            example:
+            examples:
+              empty:
+                summary: No parameters needed
+                value: {}
+      responses:
+        "200":
+          description: |
+            **Version information.**
+
+            | Field | Meaning |
+            |---|---|
+            | `version` | rclone version string, e.g. `v1.76.1` |
+            | `decomposed` | `[major, minor, patch]`, handy for comparisons |
+            | `isGit` / `isBeta` | built from git / a beta release |
+            | `os`, `arch` | Go's GOOS/GOARCH (`linux`, `amd64`) |
+            | `osVersion`, `osKernel`, `osArch` | human-readable OS details |
+            | `goVersion` | Go runtime used to build rclone |
+            | `linking` | `static` or `dynamic` executable |
+            | `goTags` | build tags (`cmount`, `noselfupdate`…) or `none` |
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  version:
+                    type: string
+                  decomposed:
+                    type: array
+                    items:
+                      type: integer
+                  isGit:
+                    type: boolean
+                  isBeta:
+                    type: boolean
+                  os:
+                    type: string
+                  osVersion:
+                    type: string
+                  osKernel:
+                    type: string
+                  osArch:
+                    type: string
+                  arch:
+                    type: string
+                  goVersion:
+                    type: string
+                  linking:
+                    type: string
+                  goTags:
+                    type: string
+              examples:
+                linux:
+                  summary: rclone v1.76.1 on Linux (Docker image)
+                  value:
+                    arch: amd64
+                    decomposed: [1, 76, 1]
+                    goTags: none
+                    goVersion: go1.27.5
+                    isBeta: false
+                    isGit: false
+                    linking: static
+                    os: linux
+                    osArch: amd64
+                    osKernel: 6.18.44 (x86_64)
+                    osVersion: alpine 3.23.0 (64 bit)
+                    version: v1.76.1
+        "403":
+          $ref: "#/components/responses/Forbidden"
 
   /core/pid:
     post:
       operationId: core_pid
       tags:
         - Core
-      summary: Get current process PID
-      description: >-
-        Returns the process ID (PID) of the running rclone server. Useful for
-        process management, logging, or sending OS-level signals to the rclone
-        process from your application.
+      summary: Get the rclone process ID
+      description: |
+        Returns the **operating-system process ID** of rclone. Useful for process
+        monitoring, or to send it signals (e.g. `kill -HUP` to rotate the log, `SIGUSR2` to
+        toggle bandwidth limits). To stop rclone cleanly, prefer `core/quit`.
+      security:
+        - basicAuth: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+            examples:
+              empty:
+                summary: No parameters needed
+                value: {}
       responses:
         "200":
-          description: Success.
+          description: "**The PID.** In Docker it is usually `1`, because rclone is the container's main process."
           content:
             application/json:
               schema:
@@ -2036,95 +2039,134 @@ paths:
                 properties:
                   pid:
                     type: integer
-                    examples:
-                      - 1
+                    description: Process ID.
               examples:
-                - pid: 12345
-      requestBody:
-        content:
-          application/json:
-            schema:
-              type: object
-            example:
+                pid:
+                  summary: PID
+                  value:
+                    pid: 693
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
 
   /core/memstats:
     post:
       operationId: core_memstats
       tags:
         - Core
-      summary: Get Go memory statistics
-      description: >-
-        Returns detailed Go runtime memory statistics including heap allocation,
-        garbage collection stats, and system memory usage. Useful for diagnosing
-        memory issues or monitoring rclone resource consumption over time.
-      responses:
-        "200":
-          description: Success.
-          content:
-            application/json:
-              schema:
-                type: object
-                description: "Go runtime memory statistics. See https://pkg.go.dev/runtime#MemStats for field details."
-                properties:
-                  Alloc:
-                    type: integer
-                    description: "Bytes of allocated heap objects."
-                  HeapAlloc:
-                    type: integer
-                    description: "Bytes of allocated heap objects (same as Alloc)."
-                  HeapSys:
-                    type: integer
-                    description: "Bytes of heap memory obtained from the OS."
-                  Sys:
-                    type: integer
-                    description: "Total bytes of memory obtained from the OS."
-                  TotalAlloc:
-                    type: integer
-                    description: "Cumulative bytes allocated for heap objects."
-                additionalProperties:
-                  type: integer
+      summary: Get memory usage statistics
+      description: |
+        Returns Go runtime memory statistics (all values in **bytes**, except counters).
+        The fields are explained in the [Go docs](https://pkg.go.dev/runtime#MemStats).
+
+        The ones that matter most:
+        - **`HeapAlloc`**: memory rclone is actually using right now;
+        - **`HeapSys`**: memory rclone has obtained from the OS for the heap;
+        - **`Sys`**: total (virtual) memory obtained from the OS, may include unused memory.
+
+        Pair with `core/gc` and **Debug** endpoints when chasing memory problems.
+      security:
+        - basicAuth: []
       requestBody:
         content:
           application/json:
             schema:
               type: object
-            example:
+            examples:
+              empty:
+                summary: No parameters needed
+                value: {}
+      responses:
+        "200":
+          description: "**Memory statistics.** `Mallocs`/`Frees`/`HeapObjects` are counts; everything else is bytes."
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties:
+                  type: integer
+              examples:
+                idle:
+                  summary: An idle rclone (~9 MiB in use)
+                  value:
+                    Alloc: 9030216
+                    BuckHashSys: 1464279
+                    Frees: 85969
+                    GCSys: 4068608
+                    HeapAlloc: 9030216
+                    HeapIdle: 4030464
+                    HeapInuse: 12124160
+                    HeapObjects: 43568
+                    HeapReleased: 3563520
+                    HeapSys: 16154624
+                    MCacheInuse: 9184
+                    MCacheSys: 16072
+                    MSpanInuse: 180320
+                    MSpanSys: 195840
+                    Mallocs: 129537
+                    OtherSys: 999545
+                    StackInuse: 622592
+                    StackSys: 622592
+                    Sys: 23521560
+                    TotalAlloc: 17344784
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
 
   /core/gc:
     post:
       operationId: core_gc
       tags:
         - Core
-      summary: Run garbage collection
-      description: >-
-        Manually triggers Go runtime garbage collection to free unused memory.
-        Normally Go handles this automatically, but you can call this after large
-        transfers complete to reclaim memory sooner.
-      responses:
-        "200":
-          description: Success.
-          content:
-            application/json:
-              schema:
-                type: object
-                description: "Empty response on success."
+      summary: Run garbage collection now
+      description: |
+        Tells the Go runtime to **run a garbage collection immediately**. Normally never
+        needed. It can help when debugging memory use (compare `core/memstats` before and
+        after).
+      security:
+        - basicAuth: []
       requestBody:
         content:
           application/json:
             schema:
               type: object
-            example:
+            examples:
+              empty:
+                summary: No parameters needed
+                value: {}
+      responses:
+        "200":
+          description: "**Done.** Empty object; the collection has finished."
+          content:
+            application/json:
+              schema:
+                type: object
+              examples:
+                done:
+                  summary: Garbage collection finished
+                  value: {}
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
 
   /core/du:
     post:
       operationId: core_du
       tags:
         - Core
-      summary: Get disk usage
-      description: >-
-        Returns disk usage information for a local directory, including total space,
-        free space, and available space in bytes. Only works with local filesystem
-        paths, not remote backends.
+      summary: Disk usage of a local directory
+      description: |
+        Returns **total, free and available space** of the local disk that holds `dir`
+        (on the machine running rclone). Public: no authentication needed.
+
+        Without `dir` it reports the disk of rclone's cache directory (`--cache-dir`),
+        handy to check there's room for the VFS cache.
+
+        For space on a *remote* (S3, Drive…) use `operations/about` instead.
+      security: []
       requestBody:
         content:
           application/json:
@@ -2133,11 +2175,23 @@ paths:
               properties:
                 dir:
                   type: string
+                  description: Local directory. Default is the rclone cache directory.
                   examples:
-                    - /home/user
+                    - /data
+            examples:
+              dataDir:
+                summary: Space on the disk holding /data
+                value:
+                  dir: /data
+              cacheDir:
+                summary: Space for rclone's cache directory (default)
+                value: {}
       responses:
         "200":
-          description: Success.
+          description: |
+            **Disk usage in bytes.** `Total` = disk size, `Free` = free space,
+            `Available` = free space usable by rclone's user (can be lower than `Free`
+            because of reserved blocks or quotas).
           content:
             application/json:
               schema:
@@ -2145,34 +2199,118 @@ paths:
                 properties:
                   dir:
                     type: string
-                    examples:
-                      - "/"
+                    description: The directory that was checked.
                   info:
                     type: object
                     properties:
-                      Available:
+                      Total:
                         type: integer
                       Free:
                         type: integer
-                      Total:
+                      Available:
                         type: integer
               examples:
-                - dir: /
-                  info:
-                    Available: 361769115648
-                    Free: 361785892864
-                    Total: 982141468672
+                data:
+                  summary: Disk usage
+                  value:
+                    dir: /data
+                    info:
+                      Available: 63220695040
+                      Free: 259963346944
+                      Total: 270553174016
+        "500":
+          description: "**Directory doesn't exist** (or can't be read)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                missing:
+                  summary: No such directory
+                  value:
+                    error: no such file or directory
+                    input:
+                      dir: /nope
+                    path: core/du
+                    status: 500
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /core/disks:
+    post:
+      operationId: core_disks
+      tags:
+        - Core
+      summary: List local disks and important folders
+      description: |
+        Lists the **local disks and key directories** of the machine running rclone: the
+        root directory, the user's home directory and folders inside it, and any mounted
+        disks. Every returned item can be used directly as an `fs`/`srcFs`/`dstFs`.
+
+        Designed for GUIs that let users pick a local source or destination.
+
+        *New in rclone v1.76.*
+      security:
+        - basicAuth: []
+      requestBody:
+        description: No parameters.
+        content:
+          application/json:
+            schema:
+              type: object
+            examples:
+              empty:
+                summary: No parameters needed
+                value: {}
+      responses:
+        "200":
+          description: "**List of local paths.** On Windows these look like `C:\\`, `D:\\`."
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  disks:
+                    type: array
+                    items:
+                      type: string
+              examples:
+                linux:
+                  summary: Linux machine
+                  value:
+                    disks:
+                      - /root
+                      - /
+                      - /root/Desktop
+                      - /root/Documents
+                      - /root/Downloads
+                      - /mnt/usb
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
   /core/bwlimit:
     post:
       operationId: core_bwlimit
       tags:
         - Core
-      summary: Get or set bandwidth limit
-      description: >-
-        Query or set the global bandwidth limit for all transfers. If called without
-        a rate parameter, returns the current limits. Supports separate upload and
-        download limits using the upload:download syntax (e.g., "1M:500k"). Use
-        "off" to remove limits entirely.
+      summary: Get or set the bandwidth limit
+      description: |
+        **Reads or changes the global bandwidth limit** for all transfers, live, even in
+        the middle of a sync.
+
+        - Without `rate`: returns the current limit.
+        - With `rate`: sets it. Same format as `--bwlimit`, but only a single value (no
+          timetable):
+          - `"10M"`: 10 MiB/s both ways
+          - `"10M:1M"`: 10 MiB/s upload, 1 MiB/s download
+          - `"500k"`, `"1.5M"`, `"1G"`: suffixes `B`, `K`, `M`, `G`, `T` (binary units)
+          - `"off"`: no limit
+
+        **CLI:** `rclone rc core/bwlimit rate=1M`
+      security:
+        - basicAuth: []
       requestBody:
         content:
           application/json:
@@ -2181,27 +2319,111 @@ paths:
               properties:
                 rate:
                   type: string
-                  description: Bandwidth limit, e.g. '1M', '1M:100k', 'off'
+                  description: New limit. Omit to just read the current one.
                   examples:
-                    - 1M:100k
+                    - 10M
+                    - 10M:1M
+                    - "off"
+            examples:
+              get:
+                summary: Read the current limit
+                value: {}
+              set:
+                summary: Limit to 1 MiB/s
+                value:
+                  rate: 1M
+              upDown:
+                summary: Different upload and download limits
+                description: First value is upload (transmit), second is download (receive).
+                value:
+                  rate: 10M:1M
+              off:
+                summary: Remove the limit
+                value:
+                  rate: "off"
       responses:
         "200":
-          description: Success.
+          description: |
+            **Current limit** (after your change, if any). `rate` is human-readable;
+            the `bytesPerSecond*` fields are numbers (`-1` = unlimited). `Tx` is upload,
+            `Rx` is download, `bytesPerSecond` is the upload value.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/BandwidthLimit"
+                type: object
+                properties:
+                  rate:
+                    type: string
+                    description: Limit as a string, e.g. `1Mi`, `10Mi:1Mi` or `off`.
+                  bytesPerSecond:
+                    type: integer
+                  bytesPerSecondTx:
+                    type: integer
+                  bytesPerSecondRx:
+                    type: integer
+              examples:
+                off:
+                  summary: No limit
+                  value:
+                    bytesPerSecond: -1
+                    bytesPerSecondRx: -1
+                    bytesPerSecondTx: -1
+                    rate: "off"
+                oneMeg:
+                  summary: Limited to 1 MiB/s
+                  value:
+                    bytesPerSecond: 1048576
+                    bytesPerSecondRx: 1048576
+                    bytesPerSecondTx: 1048576
+                    rate: 1Mi
+                upDown:
+                  summary: 10 MiB/s up, 1 MiB/s down
+                  value:
+                    bytesPerSecond: 10485760
+                    bytesPerSecondRx: 1048576
+                    bytesPerSecondTx: 10485760
+                    rate: 10Mi:1Mi
+        "500":
+          description: "**Invalid rate string.**"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                bad:
+                  summary: Unknown suffix
+                  value:
+                    error: "bad bwlimit: bad suffix 'a'"
+                    input:
+                      rate: banana
+                    path: core/bwlimit
+                    status: 500
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
   /core/stats:
     post:
       operationId: core_stats
       tags:
         - Core
-      summary: Get transfer statistics
-      description: >-
-        Returns comprehensive transfer statistics including speed, bytes transferred,
-        error counts, and details of files currently being transferred. Optionally filter
-        by stats group name, or use the short flag to return a condensed response.
-        Poll this endpoint periodically to build a progress indicator.
+      summary: Live transfer statistics (progress)
+      description: |
+        Returns **transfer statistics**: bytes moved, speed, ETA, number of files done,
+        errors, and the list of files transferring right now. Public: no auth needed.
+
+        **This is the endpoint to poll for a progress bar.** Start a long job with
+        `_async: true` and `_group: "mygroup"`, then call `core/stats` with
+        `group: "mygroup"` every second or two.
+
+        - Without `group`: totals across **all** groups since rclone started (or since
+          `core/stats-reset`).
+        - With `group`: only that group (`job/<id>` or your `_group`). An unknown group
+          returns all zeros, not an error.
+
+        **CLI:** `rclone rc core/stats group=job/1`
+      security: []
       requestBody:
         content:
           application/json:
@@ -2210,92 +2432,140 @@ paths:
               properties:
                 group:
                   type: string
+                  description: Stats group to read (e.g. `job/12` or your `_group`). Omit for totals.
                 short:
                   type: boolean
                   default: false
+                  description: Leave out the `transferring` and `checking` arrays (smaller response).
+            examples:
+              all:
+                summary: Totals for everything
+                value: {}
+              group:
+                summary: Progress of one job/group
+                value:
+                  group: nightly-backup
+              short:
+                summary: Compact (no per-file arrays)
+                value:
+                  group: nightly-backup
+                  short: true
       responses:
         "200":
-          description: Success.
+          description: |
+            **Statistics.** Key fields for a progress bar: `bytes` / `totalBytes`, `speed`
+            (bytes/s), `eta` (seconds, `null` if unknown), `transfers` / `totalTransfers`.
+            `transferring` lists in-flight files with their own percentage.
+            `lastError`, `transferring` and `checking` only appear when there's data.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/TransferStats"
-  /core/stats-reset:
-    post:
-      operationId: core_stats-reset
-      tags:
-        - Core
-      summary: Reset transfer statistics
-      description: >-
-        Resets transfer statistics counters back to zero. Optionally specify a group
-        name to reset only that group. Useful for getting clean stats before starting
-        a new batch of transfers.
-      requestBody:
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                group:
-                  type: string
-      responses:
-        "200":
-          description: Success.
-          content:
-            application/json:
-              schema:
-                type: object
-                description: "Empty response on success."
-  /core/stats-delete:
-    post:
-      operationId: core_stats-delete
-      tags:
-        - Core
-      summary: Delete a stats group
-      description: >-
-        Permanently deletes a specific stats group and all its accumulated statistics.
-        Each async job creates its own stats group (e.g., "job/1"), so use this to
-        clean up stats from completed jobs you no longer need to track.
-      requestBody:
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                group:
-                  type: string
-              required:
-                - group
-      responses:
-        "200":
-          description: Success.
-          content:
-            application/json:
-              schema:
-                type: object
-                description: "Empty response on success."
-        "400":
-          description: Missing required parameter.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/BadRequestResponse"
-        "500":
-          description: Error.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                inProgress:
+                  summary: Copy in progress
+                  value:
+                    bytes: 52428800
+                    checks: 2
+                    deletedDirs: 0
+                    deletes: 0
+                    elapsedTime: 12.53
+                    errors: 0
+                    eta: 8
+                    fatalError: false
+                    listed: 6
+                    renames: 0
+                    retryError: false
+                    serverSideCopies: 0
+                    serverSideCopyBytes: 0
+                    serverSideMoveBytes: 0
+                    serverSideMoves: 0
+                    speed: 4183925.4
+                    totalBytes: 83886080
+                    totalChecks: 2
+                    totalTransfers: 3
+                    transferTime: 12.4
+                    transfers: 1
+                    updatedDirs: 0
+                    transferring:
+                      - bytes: 15728640
+                        dstFs: "mem:backup"
+                        eta: 4
+                        group: nightly-backup
+                        name: videos/clip.mp4
+                        percentage: 46
+                        size: 33554432
+                        speed: 3932160
+                        speedAvg: 4089446.2
+                        srcFs: /data
+                finished:
+                  summary: Finished group (4 files copied)
+                  value:
+                    bytes: 3102
+                    checks: 0
+                    deletedDirs: 0
+                    deletes: 0
+                    elapsedTime: 1.003340624
+                    errors: 0
+                    eta: null
+                    fatalError: false
+                    listed: 5
+                    renames: 0
+                    retryError: false
+                    serverSideCopies: 0
+                    serverSideCopyBytes: 0
+                    serverSideMoveBytes: 0
+                    serverSideMoves: 0
+                    speed: 0
+                    totalBytes: 3102
+                    totalChecks: 0
+                    totalTransfers: 4
+                    transferTime: 0.000178737
+                    transfers: 4
+                    updatedDirs: 0
+                withError:
+                  summary: After an error
+                  description: "`lastError` holds the most recent error; `retryError: true` means it was a retryable error."
+                  value:
+                    bytes: 0
+                    checks: 0
+                    deletedDirs: 0
+                    deletes: 0
+                    elapsedTime: 0.0014
+                    errors: 1
+                    eta: null
+                    fatalError: false
+                    lastError: directory not found
+                    listed: 0
+                    renames: 0
+                    retryError: true
+                    serverSideCopies: 0
+                    serverSideCopyBytes: 0
+                    serverSideMoveBytes: 0
+                    serverSideMoves: 0
+                    speed: 0
+                    totalBytes: 0
+                    totalChecks: 0
+                    totalTransfers: 0
+                    transferTime: 0
+                    transfers: 0
+                    updatedDirs: 0
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
   /core/transferred:
     post:
       operationId: core_transferred
       tags:
         - Core
-      summary: Get completed transfers
-      description: >-
-        Returns a list of recently completed file transfers, including file names,
-        sizes, bytes transferred, and any errors. Rclone keeps up to the last 100
-        completed transfers. Optionally filter by stats group name.
+      summary: List completed transfers
+      description: |
+        Lists **files that finished transferring** (successfully or with an error), most
+        recent last. Only the **last 100** are kept. Public: no auth needed.
+
+        Use it to show a "recently copied" list or to find which files failed (non-empty
+        `error`). Filter with `group`, otherwise all groups are included.
+      security: []
       requestBody:
         content:
           application/json:
@@ -2304,9 +2574,21 @@ paths:
               properties:
                 group:
                   type: string
+                  description: Only transfers from this stats group.
+            examples:
+              all:
+                summary: All recent transfers
+                value: {}
+              group:
+                summary: Transfers of one job
+                value:
+                  group: nightly-backup
       responses:
         "200":
-          description: Success.
+          description: |
+            **Completed transfers.** `what` says what happened (`transferring`, `deleting`,
+            `checking`, `moving`…), `checked: true` means the file was only checked, not
+            copied, `error` is empty on success.
           content:
             application/json:
               schema:
@@ -2315,37 +2597,67 @@ paths:
                   transferred:
                     type: array
                     items:
-                      type: object
-                      properties:
-                        name:
-                          type: string
-                        size:
-                          type: integer
-                        bytes:
-                          type: integer
-                        error:
-                          type: string
-                        checked:
-                          type: boolean
-                        what:
-                          type: string
-                        timestamp:
-                          type: integer
-                        jobid:
-                          type: integer
+                      $ref: "#/components/schemas/CompletedTransfer"
+              examples:
+                twoFiles:
+                  summary: Two files copied by a group
+                  value:
+                    transferred:
+                      - name: hello.txt
+                        size: 13
+                        bytes: 13
+                        checked: false
+                        what: transferring
+                        error: ""
+                        started_at: "2026-12-12T17:28:06.087878007Z"
+                        completed_at: "2026-12-12T17:28:06.088009009Z"
+                        group: nightly-backup
+                        srcFs: /data
+                        dstFs: "mem:backup"
+                      - name: photos/cat.jpg
+                        size: 2048
+                        bytes: 2048
+                        checked: false
+                        what: transferring
+                        error: ""
+                        started_at: "2026-12-12T17:28:06.087921027Z"
+                        completed_at: "2026-12-12T17:28:06.088056737Z"
+                        group: nightly-backup
+                        srcFs: /data
+                        dstFs: "mem:backup"
+                empty:
+                  summary: Nothing transferred yet
+                  value:
+                    transferred: []
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
   /core/group-list:
     post:
-      operationId: core_group-list
+      operationId: core_group_list
       tags:
         - Core
       summary: List stats groups
-      description: >-
-        Returns the names of all active stats groups. Stats groups are created
-        automatically for async jobs (named "job/1", "job/2", etc.). Use these
-        names with core/stats to get per-job transfer statistics.
+      description: |
+        Lists the **stats groups** currently in memory: one per job (`job/<id>`) plus any
+        names you gave with `_group`. Pass a name to `core/stats`, `core/transferred`,
+        `core/stats-reset`, `core/stats-delete` or `job/stopgroup`. Public: no auth needed.
+
+        Old groups are dropped automatically when there are more than `--max-stats-groups`
+        (default 1000).
+      security: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+            examples:
+              empty:
+                summary: No parameters needed
+                value: {}
       responses:
         "200":
-          description: Success.
+          description: "**Group names.**"
           content:
             application/json:
               schema:
@@ -2353,31 +2665,349 @@ paths:
                 properties:
                   groups:
                     type: array
-                    nullable: true
                     items:
                       type: string
               examples:
-                - groups:
-                    - job/1
-                    - job/2
+                groups:
+                  summary: A job group and a custom group
+                  value:
+                    groups:
+                      - job/3
+                      - nightly-backup
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /core/stats-reset:
+    post:
+      operationId: core_stats_reset
+      tags:
+        - Core
+      summary: Reset statistics counters
+      description: |
+        **Zeroes the counters, errors and completed-transfer list**, for one group or for
+        all groups. The groups still exist afterwards. Use it before starting a new
+        measured run.
+      security:
+        - basicAuth: []
       requestBody:
         content:
           application/json:
             schema:
               type: object
-            example:
+              properties:
+                group:
+                  type: string
+                  description: Group to reset. Omit to reset everything.
+            examples:
+              all:
+                summary: Reset all statistics
+                value: {}
+              group:
+                summary: Reset one group
+                value:
+                  group: nightly-backup
+      responses:
+        "200":
+          description: "**Reset.** Empty object (also returned for unknown group names)."
+          content:
+            application/json:
+              schema:
+                type: object
+              examples:
+                done:
+                  summary: Done
+                  value: {}
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /core/stats-delete:
+    post:
+      operationId: core_stats_delete
+      tags:
+        - Core
+      summary: Delete a stats group
+      description: |
+        **Removes a stats group entirely** (its counters and transfer history). Use it to
+        clean up after a job when you no longer need its numbers. Unknown or missing group
+        names are silently ignored.
+      security:
+        - basicAuth: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                group:
+                  type: string
+                  description: Group to delete.
+            examples:
+              group:
+                summary: Delete a group
+                value:
+                  group: nightly-backup
+      responses:
+        "200":
+          description: "**Deleted** (or there was nothing to delete). Empty object."
+          content:
+            application/json:
+              schema:
+                type: object
+              examples:
+                done:
+                  summary: Done
+                  value: {}
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /core/obscure:
+    post:
+      operationId: core_obscure
+      tags:
+        - Core
+      summary: Obscure a password for the config file
+      description: |
+        Converts a plain password into rclone's **obscured** form, the format stored in
+        `rclone.conf` for password options (`IsPassword`).
+
+        ⚠️ Obscuring is **not encryption**: anyone can reverse it. It only protects against
+        shoulder-surfing. Protect the config with `config/unlock`/config encryption if needed.
+
+        Typical use: obscure a password, then pass it to `config/create` with
+        `opt: {"noObscure": true}`. Each call gives a different result (random salt);
+        all of them decode to the same password.
+
+        **CLI:** `rclone obscure secret`
+      security:
+        - basicAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                clear:
+                  type: string
+                  description: The plain-text password.
+              required:
+                - clear
+            examples:
+              secret:
+                summary: Obscure "secret"
+                value:
+                  clear: secret
+      responses:
+        "200":
+          description: "**Obscured value**, ready to paste in a config file or send with `noObscure`."
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  obscured:
+                    type: string
+              examples:
+                obscured:
+                  summary: Obscured password
+                  value:
+                    obscured: rPkO1t13MzkSozTpm-efWYvyEelTfg
+        "400":
+          description: "**`clear` missing.**"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                missing:
+                  summary: Missing parameter
+                  value:
+                    error: Didn't find key "clear" in input
+                    input: {}
+                    path: core/obscure
+                    status: 400
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /core/command:
+    post:
+      operationId: core_command
+      tags:
+        - Core
+      summary: Run any rclone CLI command
+      description: |
+        Runs an **rclone command-line command** (`ls`, `lsf`, `tree`, `dedupe`, `version`…)
+        and returns its text output. It re-executes the rclone binary with your
+        arguments: an escape hatch for features without a dedicated RC endpoint.
+
+        | Parameter | Meaning |
+        |---|---|
+        | `command` | Command name, e.g. `lsf` |
+        | `arg` | Positional arguments, e.g. `["data:photos"]` |
+        | `opt` | Flags as a map of **strings**: `{"max-depth": "1"}` → `--max-depth 1` |
+        | `returnType` | How to return output (see below) |
+
+        `returnType`:
+        - `COMBINED_OUTPUT` (default): stdout+stderr in the JSON `result` field.
+        - `STREAM`: stdout+stderr streamed as the raw response body.
+        - `STREAM_ONLY_STDOUT` / `STREAM_ONLY_STDERR`: only one of them, streamed.
+
+        ⚠️ **Gotchas** (tested on v1.76):
+        - `opt` values **must be strings**. `{"recursive": true}` → 400 (cannot unmarshal bool).
+        - `opt` passes `--flag value`, so **boolean flags don't work** in `opt`
+          (`{"recursive":"true"}` becomes `--recursive true` and fails). Put them in `arg`
+          instead: `"arg": ["data:", "--recursive"]`.
+        - The HTTP status is **200 even when the command fails**. Check the `error` boolean.
+        - 🔐 This effectively gives shell access. Only expose it to trusted users.
+
+        **CLI equivalent:** `rclone rc core/command command=lsf -a data: -o max-depth=1`
+      security:
+        - basicAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                command:
+                  type: string
+                  description: rclone sub-command to run.
+                  examples:
+                    - lsf
+                arg:
+                  type: array
+                  items:
+                    type: string
+                  description: Positional arguments (and boolean flags such as `--recursive`).
+                opt:
+                  type: object
+                  additionalProperties:
+                    type: string
+                  description: Flags with values, flag name without `--`. Values must be strings.
+                returnType:
+                  type: string
+                  enum:
+                    - COMBINED_OUTPUT
+                    - STREAM
+                    - STREAM_ONLY_STDOUT
+                    - STREAM_ONLY_STDERR
+                  default: COMBINED_OUTPUT
+              required:
+                - command
+            examples:
+              ls:
+                summary: List files with sizes (rclone ls)
+                value:
+                  command: ls
+                  arg:
+                    - "data:"
+              lsfDepth:
+                summary: Flags with values go in opt
+                value:
+                  command: lsf
+                  arg:
+                    - "data:"
+                  opt:
+                    max-depth: "1"
+              boolFlag:
+                summary: Boolean flags go in arg
+                value:
+                  command: lsjson
+                  arg:
+                    - "data:"
+                    - --recursive
+                    - --files-only
+              stream:
+                summary: Stream raw stdout (not JSON)
+                value:
+                  command: version
+                  returnType: STREAM_ONLY_STDOUT
+      responses:
+        "200":
+          description: |
+            **Command ran.** With `COMBINED_OUTPUT` the body is JSON:
+            `error` is `true` if the command exited with an error, `result` holds its output.
+            With a `STREAM*` type the body is the raw text output (`text/plain`),
+            followed by a trailing `{}` line.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: boolean
+                    description: "`true` if the command failed (non-zero exit)."
+                  result:
+                    type: string
+                    description: The command's output (stdout and stderr).
+              examples:
+                ok:
+                  summary: Successful rclone ls
+                  value:
+                    error: false
+                    result: "       13 hello.txt\n       17 notes.md\n     2048 photos/cat.jpg\n     1024 photos/dog.jpg\n"
+                failed:
+                  summary: Command failed (still HTTP 200)
+                  value:
+                    error: true
+                    result: "2026/12/12 17:27:19 ERROR : error listing: directory not found\n2026/12/12 17:27:19 NOTICE: Failed to ls with 2 errors: last error was: directory not found\n"
+                unknown:
+                  summary: Unknown command
+                  value:
+                    error: true
+                    result: "Error: unknown command \"nosuchcmd\" for \"rclone\"\nRun 'rclone --help' for usage.\n"
+            text/plain:
+              schema:
+                type: string
+              examples:
+                stream:
+                  summary: STREAM_ONLY_STDOUT output
+                  value: "rclone v1.76.1\n- os/version: alpine 3.23.0 (64 bit)\n- os/kernel: 6.18.44 (x86_64)\n- os/type: linux\n- os/arch: amd64\n- go/version: go1.27.5\n- go/linking: static\n- go/tags: none\n{}\n"
+        "400":
+          description: "**Wrong parameter type**, typically a non-string value in `opt`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                boolInOpt:
+                  summary: Boolean in opt
+                  value:
+                    error: 'key "opt": Reshape failed to Unmarshal: json: cannot unmarshal bool into Go struct field .R of type string'
+                    input:
+                      command: lsjson
+                      arg: ["data:"]
+                      opt:
+                        R: true
+                    path: core/command
+                    status: 400
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
 
   /core/quit:
     post:
       operationId: core_quit
       tags:
         - Core
-      summary: Quit rclone
-      description: >-
-        Gracefully shuts down the rclone process. Any active transfers will be
-        cancelled. You can optionally specify an exit code. This is a destructive
-        operation that will stop the RC server and all active mounts, serves,
-        and transfers.
+      summary: Stop rclone
+      description: |
+        **Terminates the rclone process** cleanly, with an optional exit code. Running
+        transfers are interrupted and mounts/servers are stopped.
+
+        ⚠️ After this, nothing answers on the RC port until rclone is started again. In
+        Docker with `restart: unless-stopped` the container restarts automatically
+        (in-memory state such as jobs and `mem:` files is lost).
+      security:
+        - basicAuth: []
       requestBody:
         content:
           application/json:
@@ -2387,137 +3017,30 @@ paths:
                 exitCode:
                   type: integer
                   default: 0
+                  description: Process exit code.
+            examples:
+              normal:
+                summary: Quit with exit code 0
+                value: {}
+              code:
+                summary: Quit with exit code 3
+                value:
+                  exitCode: 3
       responses:
         "200":
-          description: Success.
+          description: "**Shutting down.** The empty response is sent, then rclone exits."
           content:
             application/json:
               schema:
                 type: object
-                description: "Empty response. Process begins shutdown."
-  /core/obscure:
-    post:
-      operationId: core_obscure
-      tags:
-        - Core
-      summary: Obscure a password
-      description: >-
-        Obscures a plaintext password using rclone's built-in obscure algorithm.
-        Many rclone remote configurations store passwords in obscured form. Use
-        this before passing passwords to config/create or config/update. Note that
-        obscuring is not encryption — it only prevents casual reading of passwords.
-      requestBody:
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                clear:
-                  type: string
-                  examples:
-                    - mypassword
-              required:
-                - clear
-      responses:
-        "200":
-          description: Success.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  obscured:
-                    type: string
-                    examples:
-                      - "U2FsdGVkX1..."
               examples:
-                - obscured: U2FsdGVkX1...
-        "400":
-          description: Missing required parameter.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/BadRequestResponse"
-        "500":
-          description: Error.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-  /core/command:
-    post:
-      operationId: core_command
-      tags:
-        - Core
-      summary: Execute an rclone command
-      description: >-
-        Executes any rclone CLI command through the RC API, as if you ran it on
-        the command line. Requires authentication. Use the returnType parameter to
-        control whether output is returned as a combined string or streamed.
-        This is a powerful escape hatch for commands not covered by other endpoints.
-      security:
-        - basicAuth: []
-      requestBody:
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                command:
-                  type: string
-                  examples:
-                    - ls
-                arg:
-                  type: array
-                  items:
-                    type: string
-                  examples:
-                    - remote:path
-                opt:
-                  type: object
-                returnType:
-                  type: string
-                  enum:
-                    - COMBINED_OUTPUT
-                    - STREAM
-                    - STREAM_ONLY_STDOUT
-                    - STREAM_ONLY_STDERR
-              required:
-                - command
-      responses:
-        "200":
-          description: Success.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  result:
-                    type: string
-                    description: "Command output. Only set when using returnType COMBINED_OUTPUT."
-                  error:
-                    type: boolean
-                    description: "True if the command exited with an error code."
-                  returnType:
-                    type: string
-        "400":
-          description: Missing required parameter.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/BadRequestResponse"
+                bye:
+                  summary: Accepted
+                  value: {}
+        "401":
+          $ref: "#/components/responses/Unauthorized"
         "403":
-          description: Authentication required.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ForbiddenResponse"
-        "500":
-          description: Error.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
+          $ref: "#/components/responses/Forbidden"
   /config/create:
     post:
       operationId: config_create
