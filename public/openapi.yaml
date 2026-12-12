@@ -1590,112 +1590,216 @@ paths:
       operationId: rc_noop
       tags:
         - RC
-      summary: Echo parameters (no auth)
-      description: >-
-        Echoes back all input parameters exactly as received. Use this to verify
-        that your rclone RC server is running and reachable. Does not require
-        authentication, making it ideal as a connectivity health check.
+      summary: Echo parameters (connection test)
+      description: |
+        Sends back **exactly the parameters you sent**. Nothing else happens.
+
+        **Use it to:**
+        - check the RC server is running and reachable (URL, port, firewall, CORS);
+        - see how rclone parses your parameters (JSON vs. form vs. query string);
+        - use as a cheap health check / heartbeat.
+
+        It's a **public** endpoint: it works even on a server started without any
+        authentication flags.
+
+        **CLI:** `rclone rc rc/noop hello=world`
+      security: []
       requestBody:
+        description: Any JSON object. Every key is echoed back.
         content:
           application/json:
             schema:
               type: object
-              properties:
-                param1:
-                  type: string
-                param2:
-                  type: string
-            example:
-              param1: one
-              param2: two
+              additionalProperties: true
+              description: Any parameters you like.
+            examples:
+              helloWorld:
+                summary: Simple echo
+                value:
+                  hello: world
+              mixedTypes:
+                summary: Numbers, arrays and objects are kept as-is
+                description: JSON types survive the round trip. Compare with the form example below where everything becomes a string.
+                value:
+                  number: 42
+                  list: [1, "2", null, 4]
+                  nested:
+                    a: 1
+                    b: true
+              asyncNoop:
+                summary: Try async jobs without side effects
+                description: |
+                  With `_async: true` you get a `jobid` back instead of the echo. Pass it to
+                  `job/status`: the echo appears in `output`.
+                value:
+                  hello: background
+                  _async: true
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties:
+                type: string
+            examples:
+              form:
+                summary: Form-encoded body (all values become strings)
+                value:
+                  potato: "1"
+                  sausage: "2"
       responses:
         "200":
-          description: Success.
+          description: |
+            **Success.** The body is your input parameters. With `_async: true` it is
+            `{jobid, executeId}` instead.
           content:
             application/json:
               schema:
                 type: object
+                additionalProperties: true
               examples:
-                - param1: one
-                  param2: two
+                helloWorld:
+                  summary: Echo of {"hello":"world"}
+                  value:
+                    hello: world
+                mixedTypes:
+                  summary: Echo keeps JSON types
+                  value:
+                    number: 42
+                    list: [1, "2", null, 4]
+                    nested:
+                      a: 1
+                      b: true
+                async:
+                  summary: Started in the background (_async)
+                  value:
+                    executeId: deb3c96e-331e-4e22-9770-8c4556078aa8
+                    jobid: 12
+                forgotContentType:
+                  summary: "Gotcha: JSON sent without Content-Type header"
+                  description: |
+                    `curl -d '{"hello":"world"}'` without `-H "Content-Type: application/json"`
+                    sends a form body, so the whole JSON text becomes one key with an empty value.
+                    Add the header to fix it.
+                  value:
+                    '{"hello":"world"}': ""
+        "202":
+          $ref: "#/components/responses/AsyncAccepted"
+        "400":
+          description: |
+            **Malformed request body.** The JSON couldn't be parsed (e.g. a missing quote or
+            brace), or the `Content-Type` charset isn't UTF-8.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                badJson:
+                  summary: Invalid JSON
+                  value:
+                    error: "failed to read input JSON: invalid character 'b' looking for beginning of object key string"
+                    input: {}
+                    path: rc/noop
+                    status: 400
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
   /rc/noopauth:
     post:
       operationId: rc_noopauth
       tags:
         - RC
-      summary: Echo parameters (requires auth)
-      description: >-
-        Echoes back all input parameters, but requires valid authentication
-        credentials. Use this to verify that both connectivity and authentication
-        are working correctly before making other authenticated API calls.
+      summary: Echo parameters (authentication test)
+      description: |
+        Identical to `rc/noop` but **requires authentication**, so it is the quickest way
+        to check your credentials.
+
+        | Server started with | Result |
+        |---|---|
+        | `--rc-user`/`--rc-pass`, right credentials sent | 200, echo |
+        | `--rc-user`/`--rc-pass`, wrong/no credentials | 401 |
+        | `--rc-no-auth` | 200, echo (no credentials needed) |
+        | no auth flags at all | 403 |
+
+        **CLI:** `rclone rc --user admin --pass rcadminpass rc/noopauth hello=world`
       security:
         - basicAuth: []
       requestBody:
+        description: Any JSON object. Every key is echoed back.
         content:
           application/json:
             schema:
               type: object
-              properties:
-                test:
-                  type: string
+              additionalProperties: true
+            examples:
+              greeting:
+                summary: Simple echo
+                value:
+                  greeting: Hello auth
       responses:
         "200":
-          description: Success.
+          description: "**Authenticated.** Your credentials (or `--rc-no-auth`) work; the body echoes your input."
           content:
             application/json:
               schema:
                 type: object
-                examples:
-                  - greeting: "Hello auth"
+                additionalProperties: true
+              examples:
+                greeting:
+                  summary: Echo
+                  value:
+                    greeting: Hello auth
         "401":
-          description: Unauthorized.
-          content:
-            text/plain:
-              schema:
-                type: string
-                examples:
-                  - "401 Unauthorized"
+          $ref: "#/components/responses/Unauthorized"
         "403":
-          description: Authentication required.
+          description: |
+            **No authentication configured on the server.** rclone was started without
+            `--rc-user`/`--rc-pass`, `--rc-htpasswd` or `--rc-no-auth`, so protected
+            endpoints are disabled.
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  error:
-                    type: string
-                    const: 'authentication must be set up on the rc server to use \"rc/noopauth\" or the --rc-no-auth flag must be in use'
-                  input:
-                    type: object
-                    examples:
-                      - greeting: "Hi there"
-                      - data: "Hmm!"
-                  path:
-                    type: string
-                    const: "rc/noopauth"
-                  status:
-                    type: integer
-                    const: 403
-        "500":
-          description: Error.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
+                $ref: "#/components/schemas/RcError"
+              examples:
+                authNotSetUp:
+                  summary: Server has no auth flags
+                  value:
+                    error: 'authentication must be set up on the rc server to use "rc/noopauth" or the --rc-no-auth flag must be in use'
+                    input: {}
+                    path: rc/noopauth
+                    status: 403
+
   /rc/list:
     post:
       operationId: rc_list
       tags:
         - RC
-      summary: List all available RC commands
-      description: >-
-        Returns a JSON object listing all registered RC commands along with their
-        descriptions. Use this to discover which endpoints are available on your
-        rclone version, since available commands can vary depending on the build
-        and loaded backends.
+      summary: List all available commands
+      description: |
+        Returns **every RC command registered in this rclone process**, each with its
+        title, built-in help text and whether it needs authentication.
+
+        Useful to discover what your rclone version supports (commands differ between
+        versions and builds), or to generate help/UI automatically. Some commands only
+        appear once used: `cache/*` appears after a cache remote is created.
+
+        **CLI:** `rclone rc rc/list`, or simply `rclone rc` for formatted help.
+      security: []
+      requestBody:
+        description: No parameters.
+        content:
+          application/json:
+            schema:
+              type: object
+            examples:
+              empty:
+                summary: No parameters needed
+                value: {}
       responses:
         "200":
-          description: Success.
+          description: |
+            **List of commands.** For each command:
+            `Path` (the URL to POST to), `Title`, `Help` (markdown), `NoAuth` (`true` = public),
+            `NeedsRequest`/`NeedsResponse` (internal: the command reads the raw HTTP request,
+            e.g. file uploads, or writes the raw response, e.g. streamed output).
           content:
             application/json:
               schema:
@@ -1708,108 +1812,174 @@ paths:
                       properties:
                         Path:
                           type: string
-                          examples:
-                            - "backend/command"
+                          description: Command path, e.g. `operations/list`.
                         Title:
                           type: string
-                          examples:
-                            - "Runs a backend command."
-                        AuthRequired:
-                          type: boolean
+                          description: One-line summary.
                         Help:
                           type: string
+                          description: Full help text (markdown).
+                        NoAuth:
+                          type: boolean
+                          description: "`true` if the command works without authentication."
                         NeedsRequest:
                           type: boolean
+                          description: Command reads the raw HTTP request (e.g. `operations/uploadfile`).
                         NeedsResponse:
                           type: boolean
-      requestBody:
-        content:
-          application/json:
-            schema:
-              type: object
-            example:
+                          description: Command writes the raw HTTP response (e.g. `core/command` streaming).
+              examples:
+                trimmed:
+                  summary: Response (trimmed to two of 97 commands)
+                  value:
+                    commands:
+                      - Path: core/version
+                        Title: Shows the current version of rclone, Go and the OS.
+                        NoAuth: true
+                        Help: "This shows the current versions of rclone, Go and the OS:\n\n- version - rclone version, e.g. \"v1.71.2\"\n..."
+                        NeedsRequest: false
+                        NeedsResponse: false
+                      - Path: operations/list
+                        Title: List the given remote and path in JSON format
+                        NoAuth: false
+                        Help: "This takes the following parameters:\n\n- fs - a remote name string e.g. \"drive:\"\n..."
+                        NeedsRequest: false
+                        NeedsResponse: false
+        "403":
+          $ref: "#/components/responses/Forbidden"
 
   /rc/error:
     post:
       operationId: rc_error
       tags:
         - RC
-      summary: Return an error (testing)
-      description: >-
-        Always returns a non-fatal error response. Use this to test how your
-        application handles error responses from the RC API. The error returned
-        is intentional and does not indicate a real problem.
-      responses:
-        "500":
-          description: Always returns a 500 error for testing.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-              examples:
-                - error: "arbitrary error on input map[]"
-                  input: {}
-                  path: "rc/error"
-                  status: 500
+      summary: Always return an error (test error handling)
+      description: |
+        Always fails with HTTP **500** and an error message containing your input.
+        Use it to test how your client handles rclone errors: the status code and
+        the standard `{error, input, path, status}` body.
+
+        **CLI:** `rclone rc rc/error x=1`
+      security: []
       requestBody:
         content:
           application/json:
             schema:
               type: object
-            example:
+              additionalProperties: true
+            examples:
+              simple:
+                summary: Any input
+                value:
+                  x: 1
+      responses:
+        "500":
+          description: "**Always.** The `error` text includes your parameters in Go map syntax."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                error:
+                  summary: Error response
+                  value:
+                    error: "arbitrary error on input map[x:1]"
+                    input:
+                      x: 1
+                    path: rc/error
+                    status: 500
+        "403":
+          $ref: "#/components/responses/Forbidden"
 
   /rc/fatal:
     post:
       operationId: rc_fatal
       tags:
         - RC
-      summary: Return a fatal error (testing)
-      description: >-
-        Always returns a fatal error response. Use this to test how your application
-        handles fatal (unrecoverable) errors from the RC API. Unlike rc/error, a fatal
-        error typically indicates a condition where the operation cannot be retried.
-      responses:
-        "500":
-          description: Always returns a 500 fatal error for testing.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-              examples:
-                - error: "panic received: fatal error on input map[]"
-                  input: {}
-                  path: "rc/fatal"
-                  status: 500
+      summary: Simulate a fatal error (test error handling)
+      description: |
+        Simulates a *fatal* error inside a command. rclone recovers and returns HTTP
+        **500** with `panic received: fatal error: …`. rclone itself keeps running.
+
+        Use it to test that your client survives the worst kind of error.
+      security:
+        - basicAuth: []
       requestBody:
         content:
           application/json:
             schema:
               type: object
-            example:
+              additionalProperties: true
+            examples:
+              simple:
+                summary: Any input
+                value:
+                  x: 1
+      responses:
+        "500":
+          description: "**Always.** The fatal error was caught and turned into a normal error response."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                fatal:
+                  summary: Fatal error response
+                  value:
+                    error: "panic received: fatal error: arbitrary error on input map[x:1]"
+                    input:
+                      x: 1
+                    path: rc/fatal
+                    status: 500
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
 
   /rc/panic:
     post:
       operationId: rc_panic
       tags:
         - RC
-      summary: Trigger a panic (testing)
-      description: >-
-        Deliberately triggers a Go panic in the server process. WARNING: This will
-        crash the rclone server if panic recovery is not enabled. Only use this for
-        testing your monitoring and restart mechanisms. Do not call this in production.
-      responses:
-        "200":
-          description: Success.
-          content:
-            application/json:
-              schema:
-                type: object
+      summary: Simulate a crash/panic (test error handling)
+      description: |
+        Makes the command **panic** (crash). rclone catches it and returns HTTP **500**
+        with `panic received: …`, and the server keeps running.
+
+        Use it to test client behaviour on unexpected server-side failures.
+      security:
+        - basicAuth: []
       requestBody:
         content:
           application/json:
             schema:
               type: object
-            example:
+              additionalProperties: true
+            examples:
+              simple:
+                summary: Any input
+                value:
+                  x: 1
+      responses:
+        "500":
+          description: "**Always.** The panic was recovered and reported as an error."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                panic:
+                  summary: Panic response
+                  value:
+                    error: "panic received: arbitrary error on input map[x:1]"
+                    input:
+                      x: 1
+                    path: rc/panic
+                    status: 500
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
   /core/version:
     post:
       operationId: core_version
