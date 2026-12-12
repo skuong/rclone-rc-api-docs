@@ -1,3 +1,9 @@
+# rclone RC server with a local folder (./data) as the remote "local:"
+#
+#   docker compose -f local-file.docker-compose.yaml --env-file .env.example up
+#
+# No login (--rc-no-auth): only for trying things on your own machine.
+
 services:
   rclone-rc:
     image: rclone/rclone:latest
@@ -7,7 +13,7 @@ services:
       - --rc-addr=:5572
       - --rc-no-auth
       - --rc-allow-origin=${RC_ALLOW_ORIGIN}
-      - --rc-files=/data
+      - --rc-serve # browse files at http://localhost:5572/[local:]/
       - --log-level=DEBUG
       - --log-file=/logs/rclone.log
     ports:

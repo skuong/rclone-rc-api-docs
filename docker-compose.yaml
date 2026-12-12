@@ -1,3 +1,6 @@
+# Minimal rclone RC server for trying the API docs locally (no login).
+# --rc-web-gui was removed in rclone v1.76; use `rclone gui` for a web UI.
+# For a full setup with sample remotes see examples/playground.docker-compose.yaml.
 services:
   rclone-rc:
     image: rclone/rclone:latest
@@ -9,8 +12,6 @@ services:
       --rc-no-auth
       --rc-enable-metrics
       --rc-serve
-      --rc-web-gui
-      --rc-web-gui-no-open-browser
       --rc-allow-origin=http://localhost:5173
       --log-level=DEBUG
       --log-file=/logs/rclone.log
