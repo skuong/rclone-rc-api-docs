@@ -8008,20 +8008,186 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+  /job/status:
+    post:
+      operationId: job_status
+      tags:
+        - Job
+      summary: Get a background job's status and result
+      description: |
+        Returns the **status of a job** started with `_async: true`: whether it finished,
+        whether it succeeded, the error, timings, and the `output` it would have returned
+        if called normally.
+
+        **Typical polling loop:** call every 1-2 s until `finished: true`, then check
+        `success` / `error` and read `output`. For live byte/percentage progress use
+        `core/stats` with the job's `group`.
+
+        Jobs are forgotten 60 s after finishing (`--rc-job-expire-duration`). After that you
+        get `job not found`.
+
+        **CLI:** `rclone rc job/status jobid=7`
+      security:
+        - basicAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                jobid:
+                  type: integer
+                  description: The job ID from the async response.
+              required:
+                - jobid
+            examples:
+              status:
+                summary: Status of job 114
+                value:
+                  jobid: 114
+      responses:
+        "200":
+          description: |
+            **Job status** (see [JobStatus](#model/jobstatus)). While running:
+            `finished: false`, `endTime` is the zero time. When done, `success` tells you the
+            outcome. A failed job is still a **200** response here; read `error`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JobStatus"
+              examples:
+                success:
+                  summary: Finished successfully
+                  value:
+                    duration: 0.00070458
+                    endTime: "2026-12-12T17:28:06.088062436Z"
+                    error: ""
+                    executeId: deb3c96e-331e-4e22-9770-8c4556078aa8
+                    finished: true
+                    group: nightly-backup
+                    id: 114
+                    output: {}
+                    startTime: "2026-12-12T17:28:06.087357855Z"
+                    success: true
+                running:
+                  summary: Still running
+                  description: "`duration` stays 0 and `output` null until the job ends. Use core/stats for progress."
+                  value:
+                    duration: 0
+                    endTime: "0001-01-01T00:00:00Z"
+                    error: ""
+                    executeId: 63bfd2ac-b2b5-43ae-b9a8-8cab0de94970
+                    finished: false
+                    group: slowcopy
+                    id: 46
+                    output: null
+                    startTime: "2026-12-12T17:46:04.551948825Z"
+                    success: false
+                cancelled:
+                  summary: Cancelled with job/stop
+                  value:
+                    duration: 2.457673867
+                    endTime: "2026-12-12T17:46:07.009622701Z"
+                    error: "failed to update memory object: context canceled"
+                    executeId: 63bfd2ac-b2b5-43ae-b9a8-8cab0de94970
+                    finished: true
+                    group: slowcopy
+                    id: 46
+                    output: {}
+                    startTime: "2026-12-12T17:46:04.551948825Z"
+                    success: false
+                failed:
+                  summary: Finished with an error
+                  value:
+                    duration: 0.0021
+                    endTime: "2026-12-12T17:31:00.002100000Z"
+                    error: directory not found
+                    executeId: deb3c96e-331e-4e22-9770-8c4556078aa8
+                    finished: true
+                    group: job/116
+                    id: 116
+                    output: {}
+                    startTime: "2026-12-12T17:31:00.000000000Z"
+                    success: false
+                withOutput:
+                  summary: Finished with output (async operations/size)
+                  value:
+                    duration: 0.0009
+                    endTime: "2026-12-12T17:32:00.000900000Z"
+                    error: ""
+                    executeId: deb3c96e-331e-4e22-9770-8c4556078aa8
+                    finished: true
+                    group: job/117
+                    id: 117
+                    output:
+                      bytes: 3102
+                      count: 4
+                      sizeless: 0
+                    startTime: "2026-12-12T17:32:00.000000000Z"
+                    success: true
+        "400":
+          description: "**`jobid` missing or not a number.**"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                missing:
+                  summary: Missing jobid
+                  value:
+                    error: Didn't find key "jobid" in input
+                    input: {}
+                    path: job/status
+                    status: 400
+        "500":
+          description: "**Unknown job**: wrong ID, rclone restarted, or the job expired (finished more than 60 s ago)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                notFound:
+                  summary: Job not found
+                  value:
+                    error: job not found
+                    input:
+                      jobid: 9999
+                    path: job/status
+                    status: 500
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
   /job/list:
     post:
       operationId: job_list
       tags:
         - Job
-      summary: List all jobs
-      description: >-
-        Returns a list of all async jobs, including their IDs, which are still
-        running, and which have finished. Jobs are created when you pass _async=true
-        to any endpoint. Use the returned job IDs with job/status to check progress
-        or job/stop to cancel a running job.
+      summary: List running and recent jobs
+      description: |
+        Lists **job IDs**: all known jobs, the ones still running and the ones finished
+        (kept 60 s after finishing).
+
+        Note: *every* RC call is a job internally, so you'll see IDs for quick calls too,
+        and the `job/list` call itself appears in `runningIds`.
+      security:
+        - basicAuth: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+            examples:
+              empty:
+                summary: No parameters needed
+                value: {}
       responses:
         "200":
-          description: Success.
+          description: |
+            **Job IDs.** `jobids` = all, `runningIds` = still running, `finishedIds` =
+            done. IDs are unordered. `executeId` identifies this rclone run.
           content:
             application/json:
               schema:
@@ -8029,8 +8195,6 @@ paths:
                 properties:
                   executeId:
                     type: string
-                    examples:
-                      - "d794c33c-463e-4acf-b911-f4b23e4f40b7"
                   jobids:
                     type: array
                     items:
@@ -8043,82 +8207,35 @@ paths:
                     type: array
                     items:
                       type: integer
-              example:
-                executeId: "d794c33c-463e-4acf-b911-f4b23e4f40b7"
-                jobids:
-                  - 1
-                  - 2
-                  - 3
-                runningIds:
-                  - 3
-                finishedIds:
-                  - 1
-                  - 2
-      requestBody:
-        content:
-          application/json:
-            schema:
-              type: object
-            example:
+              examples:
+                list:
+                  summary: One sync running, two jobs finished
+                  value:
+                    executeId: deb3c96e-331e-4e22-9770-8c4556078aa8
+                    jobids: [12, 14, 15, 16]
+                    runningIds: [15, 16]
+                    finishedIds: [12, 14]
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
 
-  /job/status:
-    post:
-      operationId: job_status
-      tags:
-        - Job
-      summary: Get job status
-      description: >-
-        Returns the current status of an async job, including whether it has
-        finished, how long it has been running, and whether it succeeded or
-        encountered errors. Poll this endpoint periodically to track the progress
-        of long-running operations like sync or copy.
-      requestBody:
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                jobid:
-                  type: integer
-                  examples:
-                    - 1
-              required:
-                - jobid
-      responses:
-        "200":
-          description: Success.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/JobStatus"
-              example:
-                finished: true
-                duration: 45.2
-                id: 1
-                success: true
-        "400":
-          description: Missing required parameter.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/BadRequestResponse"
-        "500":
-          description: Error.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
   /job/stop:
     post:
       operationId: job_stop
       tags:
         - Job
-      summary: Stop a running job
-      description: >-
-        Cancels a running async job by its ID. The job will be stopped as soon as
-        possible, but files already in the process of transferring may complete
-        first. Use job/list to find the ID of the job you want to stop.
+      summary: Cancel a running job
+      description: |
+        **Stops a running background job** (e.g. a long `sync/copy`). In-flight transfers
+        are cancelled. Files already copied stay where they are. Afterwards `job/status`
+        shows `finished: true`, `success: false` and an `error` ending in `context canceled`.
+
+        Stopping an already-finished job is harmless.
+      security:
+        - basicAuth: []
       requestBody:
+        required: true
         content:
           application/json:
             schema:
@@ -8126,40 +8243,74 @@ paths:
               properties:
                 jobid:
                   type: integer
+                  description: Job to stop.
               required:
                 - jobid
+            examples:
+              stop:
+                summary: Stop job 15
+                value:
+                  jobid: 15
       responses:
         "200":
-          description: Success.
+          description: "**Stop requested.** The job ends shortly after."
           content:
             application/json:
               schema:
                 type: object
-                description: "Empty response on success."
+              examples:
+                done:
+                  summary: Stopping
+                  value: {}
         "400":
-          description: Missing required parameter.
+          description: "**`jobid` missing.**"
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/BadRequestResponse"
+                $ref: "#/components/schemas/RcError"
+              examples:
+                missing:
+                  summary: Missing jobid
+                  value:
+                    error: Didn't find key "jobid" in input
+                    input: {}
+                    path: job/stop
+                    status: 400
         "500":
-          description: Error.
+          description: "**Unknown or expired job.**"
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ErrorResponse"
+                $ref: "#/components/schemas/RcError"
+              examples:
+                notFound:
+                  summary: Job not found
+                  value:
+                    error: job not found
+                    input:
+                      jobid: 9999
+                    path: job/stop
+                    status: 500
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
   /job/stopgroup:
     post:
       operationId: job_stopgroup
       tags:
         - Job
-      summary: Stop all jobs in a group
-      description: >-
-        Cancels all running async jobs that belong to a specific stats group.
-        Stats groups are named like "job/1", "job/2", etc. Use core/group-list
-        to see available group names. Useful for cancelling a batch of related
-        operations at once.
+      summary: Cancel all jobs in a group
+      description: |
+        **Stops every running job in a stats group**, the `_group` name you used when
+        starting them. Handy to cancel a batch of related transfers at once.
+
+        An unknown group is not an error (nothing to stop).
+      security:
+        - basicAuth: []
       requestBody:
+        required: true
         content:
           application/json:
             schema:
@@ -8167,91 +8318,182 @@ paths:
               properties:
                 group:
                   type: string
+                  description: Group name.
               required:
                 - group
+            examples:
+              group:
+                summary: Stop all "nightly-backup" jobs
+                value:
+                  group: nightly-backup
       responses:
         "200":
-          description: Success.
+          description: "**Stop requested** for all jobs in the group (or there were none)."
           content:
             application/json:
               schema:
                 type: object
-                description: "Empty response on success."
+              examples:
+                done:
+                  summary: Stopping
+                  value: {}
         "400":
-          description: Missing required parameter.
+          description: "**`group` missing.**"
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/BadRequestResponse"
-        "500":
-          description: Error.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
+                $ref: "#/components/schemas/RcError"
+              examples:
+                missing:
+                  summary: Missing group
+                  value:
+                    error: Didn't find key "group" in input
+                    input: {}
+                    path: job/stopgroup
+                    status: 400
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
   /job/batch:
     post:
       operationId: job_batch
       tags:
         - Job
-      summary: Execute batch commands
-      description: >-
-        Executes multiple RC commands in a single HTTP request. Each input item
-        specifies a _path (the RC endpoint) and any parameters for that call.
-        Use the concurrency parameter to control how many commands run in parallel.
-        This reduces network round trips when you need to call several endpoints.
+      summary: Run many commands in one request
+      description: |
+        **Runs a list of RC commands concurrently** and returns all their results in one
+        response, in the same order as the inputs.
+
+        Each item of `inputs` is a normal parameter object plus **`_path`**: the command
+        to run. Items can use `_async`, `_group`, `_config` and `_filter`.
+
+        - `concurrency`: how many run at once (default `--transfers`, 4).
+        - A failing item does **not** fail the batch: its result is an error object with
+          its own `status`. The batch itself still returns 200.
+        - Wrap the whole batch in `_async: true` to run it in the background.
+
+        Good for: copying a list of individual files, stat-ing many paths, or creating
+        many folders with one round trip.
+      security:
+        - basicAuth: []
       requestBody:
+        required: true
         content:
           application/json:
             schema:
-              type: object
-              properties:
-                concurrency:
-                  type: integer
-                  examples:
-                    - 4
-                inputs:
-                  type: array
-                  items:
-                    type: object
-                    required:
-                      - _path
-                    properties:
-                      _path:
-                        type: string
-                    additionalProperties: true
-              required:
-                - inputs
-            example:
-              inputs:
-                - _path: rc/noop
-                  msg: hello
-                - _path: core/version
+              allOf:
+                - type: object
+                  properties:
+                    concurrency:
+                      type: integer
+                      description: Commands to run in parallel (default `--transfers`).
+                    inputs:
+                      type: array
+                      description: Commands to run. Each needs `_path`.
+                      items:
+                        type: object
+                        additionalProperties: true
+                        properties:
+                          _path:
+                            type: string
+                            description: The command, e.g. `operations/copyfile`.
+                        required:
+                          - _path
+                  required:
+                    - inputs
+                - $ref: "#/components/schemas/SpecialParams"
+            examples:
+              mixed:
+                summary: Three commands, one of them failing
+                value:
+                  inputs:
+                    - _path: rc/noop
+                      a: 1
+                    - _path: operations/size
+                      fs: "data:"
+                    - _path: rc/nosuch
+              copyFiles:
+                summary: Copy several files, two at a time
+                value:
+                  concurrency: 2
+                  inputs:
+                    - _path: operations/copyfile
+                      srcFs: "data:"
+                      srcRemote: hello.txt
+                      dstFs: "mem:"
+                      dstRemote: hello.txt
+                    - _path: operations/copyfile
+                      srcFs: "data:"
+                      srcRemote: photos/cat.jpg
+                      dstFs: "mem:"
+                      dstRemote: cat.jpg
+              async:
+                summary: Whole batch in the background
+                value:
+                  _async: true
+                  inputs:
+                    - _path: operations/mkdir
+                      fs: "mem:"
+                      remote: a
+                    - _path: operations/mkdir
+                      fs: "mem:"
+                      remote: b
       responses:
         "200":
-          description: Success.
+          description: |
+            **All results**, `results[i]` belongs to `inputs[i]`. Failed items contain the
+            usual error object (`error`, `input`, `path`, `status`).
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  results:
-                    type: array
-                    items:
-                      type: object
-                      description: "Result from each command, or error object if command failed."
+                oneOf:
+                  - type: object
+                    properties:
+                      results:
+                        type: array
+                        items:
+                          type: object
+                  - $ref: "#/components/schemas/AsyncJob"
+              examples:
+                mixed:
+                  summary: Results with one error
+                  value:
+                    results:
+                      - a: 1
+                      - bytes: 3102
+                        count: 4
+                        sizeless: 0
+                      - error: couldn't find path "rc/nosuch"
+                        input: {}
+                        path: rc/nosuch
+                        status: 404
+                async:
+                  summary: Batch started in the background
+                  value:
+                    executeId: deb3c96e-331e-4e22-9770-8c4556078aa8
+                    jobid: 139
+        "202":
+          $ref: "#/components/responses/AsyncAccepted"
         "400":
-          description: Missing required parameter.
+          description: "**`inputs` missing** or an item isn't an object."
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/BadRequestResponse"
-        "500":
-          description: Error.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
+                $ref: "#/components/schemas/RcError"
+              examples:
+                missing:
+                  summary: Missing inputs
+                  value:
+                    error: Didn't find key "inputs" in input
+                    input: {}
+                    path: job/batch
+                    status: 400
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
   /mount/mount:
     post:
       operationId: mount_mount
