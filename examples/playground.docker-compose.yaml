@@ -1,0 +1,92 @@
+# rclone RC API playground
+#
+#   docker compose -f playground.docker-compose.yaml --env-file .env.example up
+#
+# Then open the docs (pnpm dev -> http://localhost:5173 or the live site) and
+# log in with RC_USER / RC_PASS from .env.example (admin / rcadminpass).
+#
+# Remotes: data: (sample files), mem: (scratch), s3: (S3 bucket "playground"),
+#          webdav:, secret: (crypt)
+# Ports:   5572 RC API, 9000 S3 API, 8081-8085 for serve/start
+#
+# Reset everything: docker compose -f playground.docker-compose.yaml down -v
+
+name: rclone-rc-playground
+
+services:
+  # S3-compatible object storage, served by rclone itself (rclone serve s3).
+  # Every top-level folder is a bucket.
+  s3server:
+    image: rclone/rclone:latest
+    command:
+      - serve
+      - s3
+      - /srv
+      - --addr=:9000
+      - --auth-key=${S3_ACCESS_KEY:-playground},${S3_SECRET_KEY:-playgroundsecret}
+    ports:
+      - "9000:9000" # S3 API (e.g. aws --endpoint-url http://localhost:9000 s3 ls)
+    volumes:
+      - s3-data:/srv
+    restart: unless-stopped
+
+  webdav:
+    image: rclone/rclone:latest
+    command: ["serve", "webdav", "/srv", "--addr", ":8080"]
+    volumes:
+      - webdav-data:/srv
+    restart: unless-stopped
+
+  # One-shot job: copies sample files and the config into volumes (only if
+  # they're not there yet) and creates the "playground" bucket.
+  seed:
+    image: rclone/rclone:latest
+    depends_on:
+      - s3server
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -e
+        [ -f /config/rclone/rclone.conf ] || cp /seed/rclone.conf /config/rclone/rclone.conf
+        [ -f /data/hello.txt ] || cp -r /seed/sample-data/. /data/
+        until rclone --config /config/rclone/rclone.conf mkdir s3:playground 2>/dev/null; do
+          echo "waiting for the s3 server..."; sleep 1
+        done
+        echo "playground seeded"
+    volumes:
+      - ./playground:/seed:ro
+      - rclone-config:/config/rclone
+      - sample-data:/data
+    restart: "no"
+
+  rclone-rc:
+    image: rclone/rclone:latest
+    depends_on:
+      seed:
+        condition: service_completed_successfully
+      webdav:
+        condition: service_started
+    command:
+      - rcd
+      - --rc-addr=:5572
+      - --rc-user=${RC_USER:-admin}
+      - --rc-pass=${RC_PASS:-rcadminpass}
+      - --rc-allow-origin=${RC_ALLOW_ORIGIN:-http://localhost:5173}
+      - --rc-enable-metrics # GET /metrics
+      - --rc-serve # GET /[remote:]/path
+      - --log-level=INFO
+    environment:
+      RCLONE_CONFIG: /config/rclone/rclone.conf
+    ports:
+      - "5572:5572" # RC API
+      - "8081-8085:8081-8085" # for servers started with serve/start
+    volumes:
+      - rclone-config:/config/rclone
+      - sample-data:/data
+    restart: unless-stopped
+
+volumes:
+  s3-data:
+  webdav-data:
+  rclone-config:
+  sample-data:
