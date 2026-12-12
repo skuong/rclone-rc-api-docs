@@ -1477,23 +1477,6 @@ components:
           type: string
           examples:
             - operations/list
-    ForbiddenResponse:
-      type: object
-      properties:
-        error:
-          type: string
-          examples:
-            - authentication must be set up on the rc server to use this method
-        input:
-          type: object
-        status:
-          type: integer
-          examples:
-            - 403
-        path:
-          type: string
-          examples:
-            - rc/noopauth
 paths:
   /rc/noop:
     post:
@@ -10755,16 +10738,27 @@ paths:
       operationId: backend_command
       tags:
         - Backend
-      summary: Execute a backend command
-      description: >-
-        Executes a command specific to the backend type of a remote. Available
-        commands vary by backend — for example, Google Drive supports "get" to
-        download by ID, and S3 supports "versioning" to manage object versions.
-        The fs parameter specifies which remote to run the command against.
-        Use "noop" as the command to test connectivity.
+      summary: Run a backend-specific command
+      description: |
+        Runs a **command that only a particular backend offers**: e.g. `drive` shortcuts
+        and `untrash`, `s3` `restore`/`set`/`cleanup`, `crypt` `encode`/`decode`,
+        `union`/`hasher` maintenance. It's the RC version of `rclone backend`.
+
+        | Parameter | Type | Required | Meaning |
+        |---|---|---|---|
+        | `command` | string | yes | Command name. List them in `config/providers` → `CommandHelp`, or run `rclone backend help <type>`. |
+        | `fs` | string | yes | Remote to run it on, e.g. `"secret:"`. |
+        | `arg` | string[] | no | Positional arguments (`-a` in `rclone rc`). |
+        | `opt` | object | no | Options as string→string (`-o key=value`). Use `""` for flags with no value. |
+
+        Every backend supports `noop`, which echoes its input: handy for testing.
+
+        **CLI:** `rclone rc backend/command command=noop fs=data: -o echo=yes -o blue -a path1 -a path2`
+        (same as `rclone backend noop data: -o echo=yes -o blue path1 path2`)
       security:
         - basicAuth: []
       requestBody:
+        required: true
         content:
           application/json:
             schema:
@@ -10772,12 +10766,8 @@ paths:
               properties:
                 command:
                   type: string
-                  examples:
-                    - noop
                 fs:
                   type: string
-                  examples:
-                    - "drive:"
                 arg:
                   type: array
                   items:
@@ -10789,36 +10779,103 @@ paths:
               required:
                 - command
                 - fs
+            examples:
+              noop:
+                summary: noop (echo test)
+                value:
+                  command: noop
+                  fs: "data:"
+                  arg:
+                    - path1
+                    - path2
+                  opt:
+                    echo: "yes"
+                    blue: ""
+              cryptEncode:
+                summary: crypt - show the encrypted name of a file
+                value:
+                  command: encode
+                  fs: "secret:"
+                  arg:
+                    - hello.txt
+              s3Restore:
+                summary: s3 - restore objects from Glacier
+                value:
+                  command: restore
+                  fs: "minio:playground/archive"
+                  opt:
+                    priority: Standard
+                    lifetime: "1"
       responses:
         "200":
-          description: Success.
+          description: "**Command output** in `result`. Its shape depends entirely on the command."
           content:
             application/json:
               schema:
                 type: object
                 properties:
-                  result:
-                    type: object
-                    description: "Result from the backend command."
+                  result: {}
               examples:
-                - result:
-                    arg:
-                      - path1
-                    name: noop
-                    opt:
-                      echo: yes
-        "403":
-          description: Authentication required.
+                noop:
+                  summary: noop echoes its input
+                  value:
+                    result:
+                      arg:
+                        - path1
+                        - path2
+                      name: noop
+                      opt:
+                        blue: ""
+                        echo: "yes"
+                encode:
+                  summary: crypt encode (playground "secret:" remote)
+                  value:
+                    result:
+                      - 7h4829eol4k4e97ebn6l5vl1mo
+        "400":
+          description: "**Missing parameter** (`command` or `fs`)."
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ForbiddenResponse"
+                $ref: "#/components/schemas/RcError"
+              examples:
+                noFs:
+                  summary: fs missing
+                  value:
+                    error: Didn't find key "fs" in input
+                    input:
+                      command: noop
+                    path: backend/command
+                    status: 400
         "500":
-          description: Error.
+          description: "**The command failed**, doesn't exist for this backend, or the backend has no commands."
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ErrorResponse"
+                $ref: "#/components/schemas/RcError"
+              examples:
+                unknown:
+                  summary: Unknown command
+                  value:
+                    error: 'command "nope" failed: command not found'
+                    input:
+                      command: nope
+                      fs: "data:"
+                    path: backend/command
+                    status: 500
+                unsupported:
+                  summary: Backend without commands
+                  value:
+                    error: "Memory root '': doesn't support backend commands"
+                    input:
+                      command: features
+                      fs: "mem:"
+                    path: backend/command
+                    status: 500
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
   /fscache/clear:
     post:
       operationId: fscache_clear
