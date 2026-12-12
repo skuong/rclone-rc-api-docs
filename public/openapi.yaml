@@ -8874,111 +8874,31 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
-  /vfs/refresh:
-    post:
-      operationId: vfs_refresh
-      tags:
-        - VFS
-      summary: Refresh VFS directory cache
-      description: >-
-        Refreshes the VFS directory listing cache, forcing rclone to re-read
-        directory contents from the remote. Use this when files have been added or
-        changed externally (outside of rclone) and you need the mounted filesystem
-        to reflect those changes immediately. Set recursive to true to refresh
-        all subdirectories as well.
-      security:
-        - basicAuth: []
-      requestBody:
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                fs:
-                  type: string
-                dir:
-                  type: string
-                recursive:
-                  type: boolean
-                  default: false
-      responses:
-        "200":
-          description: Success.
-          content:
-            application/json:
-              schema:
-                type: object
-                description: "Empty response on success, or map of refreshed paths with result strings."
-        "403":
-          description: Authentication required.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ForbiddenResponse"
-        "500":
-          description: Error.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-  /vfs/forget:
-    post:
-      operationId: vfs_forget
-      tags:
-        - VFS
-      summary: Forget VFS cache entries
-      description: >-
-        Removes specific files or directories from the VFS cache, forcing them
-        to be re-fetched from the remote on next access. Use this to free up local
-        disk space used by cached files, or to force a re-download of a file that
-        may have changed on the remote.
-      security:
-        - basicAuth: []
-      requestBody:
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                fs:
-                  type: string
-                file:
-                  type: string
-                dir:
-                  type: string
-      responses:
-        "200":
-          description: Success.
-          content:
-            application/json:
-              schema:
-                type: object
-                description: "Empty response on success, or map of refreshed paths with result strings."
-        "403":
-          description: Authentication required.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ForbiddenResponse"
-        "500":
-          description: Error.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
   /vfs/list:
     post:
       operationId: vfs_list
       tags:
         - VFS
       summary: List active VFS instances
-      description: >-
-        Returns a list of all active VFS instances. Each mount or serve operation
-        creates its own VFS instance. Use the returned identifiers with other
-        vfs/* endpoints to target a specific VFS instance.
+      description: |
+        Lists the **active VFS instances**: one per running mount or server (`serve/start`).
+        Each name can be passed as `fs` to the other VFS endpoints. Public: no auth needed.
+
+        Empty when nothing is mounted or served. If several mounts/servers use the same
+        remote, they're listed as `name[0]`, `name[1]`…; pass that exact string as `fs`.
+      security: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+            examples:
+              empty:
+                summary: No parameters needed
+                value: {}
       responses:
         "200":
-          description: Success.
+          description: "**VFS names.** Local paths appear resolved (e.g. `/data` instead of `data:`)."
           content:
             application/json:
               schema:
@@ -8988,23 +8908,37 @@ paths:
                     type: array
                     items:
                       type: string
-      requestBody:
-        content:
-          application/json:
-            schema:
-              type: object
-            example:
+              examples:
+                two:
+                  summary: Two servers running
+                  value:
+                    vfses:
+                      - "mem:"
+                      - /data
+                none:
+                  summary: Nothing mounted or served
+                  value:
+                    vfses: []
+        "403":
+          $ref: "#/components/responses/Forbidden"
 
   /vfs/stats:
     post:
       operationId: vfs_stats
       tags:
         - VFS
-      summary: Get VFS statistics
-      description: >-
-        Returns statistics for a VFS instance, including disk cache usage, metadata
-        cache state, and the current VFS options in effect. Useful for monitoring
-        cache disk space consumption and diagnosing caching behavior.
+      summary: VFS cache and usage statistics
+      description: |
+        Returns **statistics for one VFS**: how many users it has, the in-memory directory
+        cache, the on-disk cache (with `--vfs-cache-mode` other than `off`: bytes used, files,
+        uploads queued/in progress, out-of-space flag) and the VFS options in use.
+        Public: no auth needed.
+
+        `fs` is required only when more than one VFS is active (see `vfs/list`).
+
+        **Use it to** monitor the write-back cache before unmounting: wait for
+        `uploadsQueued` and `uploadsInProgress` to reach 0.
+      security: []
       requestBody:
         content:
           application/json:
@@ -9013,31 +8947,348 @@ paths:
               properties:
                 fs:
                   type: string
+                  description: VFS name from `vfs/list` (or the remote it serves). Optional when only one VFS is active.
+            examples:
+              byFs:
+                summary: Stats for the VFS serving data:
+                value:
+                  fs: "data:"
+              only:
+                summary: Only one VFS active, no fs needed
+                value: {}
       responses:
         "200":
-          description: Success.
+          description: |
+            **Stats.** `inUse` = mounts/servers using it; `metadataCache` = cached
+            dirs/files; `diskCache` (only with a cache mode) = `bytesUsed`, `files`,
+            `erroredFiles`, `uploadsQueued`, `uploadsInProgress`, `outOfSpace`, `path`,
+            `pathMeta`; `opt` = VFS options (durations in ns).
           content:
             application/json:
               schema:
                 type: object
                 properties:
-                  diskCache:
-                    type: object
+                  fs:
+                    type: string
+                  inUse:
+                    type: integer
                   metadataCache:
                     type: object
+                    properties:
+                      dirs:
+                        type: integer
+                      files:
+                        type: integer
+                  diskCache:
+                    type: object
+                    properties:
+                      bytesUsed:
+                        type: integer
+                      erroredFiles:
+                        type: integer
+                      files:
+                        type: integer
+                      hashType:
+                        type: integer
+                      outOfSpace:
+                        type: boolean
+                      path:
+                        type: string
+                      pathMeta:
+                        type: string
+                      uploadsInProgress:
+                        type: integer
+                      uploadsQueued:
+                        type: integer
                   opt:
                     $ref: "#/components/schemas/VfsOptions"
-  /vfs/poll-interval:
+              examples:
+                writes:
+                  summary: Server with vfs_cache_mode writes (opt trimmed)
+                  value:
+                    diskCache:
+                      bytesUsed: 0
+                      erroredFiles: 0
+                      files: 0
+                      hashType: 1
+                      outOfSpace: false
+                      path: /root/.cache/rclone/vfs/local/data
+                      pathMeta: /root/.cache/rclone/vfsMeta/local/data
+                      uploadsInProgress: 0
+                      uploadsQueued: 0
+                    fs: /data
+                    inUse: 1
+                    metadataCache:
+                      dirs: 2
+                      files: 5
+                    opt:
+                      CacheMode: 2
+                      CacheMaxAge: 3600000000000
+                      CacheMaxSize: -1
+                      DirCacheTime: 300000000000
+                      PollInterval: 60000000000
+                      ReadOnly: false
+                      WriteBack: 5000000000
+                noCache:
+                  summary: Cache mode off (no diskCache section, opt trimmed)
+                  value:
+                    fs: /data
+                    inUse: 1
+                    metadataCache:
+                      dirs: 1
+                      files: 0
+                    opt:
+                      CacheMode: 0
+                      DirCacheTime: 300000000000
+        "500":
+          description: |
+            **VFS not found / ambiguous:** no VFS active and no `fs` given, more than one
+            active and no `fs` given, or the given `fs` has no active VFS.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                noneActive:
+                  summary: Nothing mounted or served
+                  value:
+                    error: no VFS active and "fs" parameter not supplied
+                    input: {}
+                    path: vfs/stats
+                    status: 500
+                ambiguous:
+                  summary: Several VFSes, fs missing
+                  value:
+                    error: more than one VFS active - need "fs" parameter
+                    input: {}
+                    path: vfs/stats
+                    status: 500
+                notFound:
+                  summary: No VFS for that fs
+                  value:
+                    error: no VFS found with name "notactive:"
+                    input:
+                      fs: "notactive:"
+                    path: vfs/stats
+                    status: 500
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /vfs/refresh:
     post:
-      operationId: vfs_poll-interval
+      operationId: vfs_refresh
       tags:
         - VFS
-      summary: Set VFS poll interval
-      description: >-
-        Gets or sets the poll interval that controls how frequently rclone checks
-        the remote for changes. A shorter interval means faster detection of
-        external changes but increases API calls to the remote. If called without
-        parameters, returns the current interval.
+      summary: Re-read directories into the cache
+      description: |
+        **Re-reads directory listings from the remote** and updates the VFS directory
+        cache, so changes made outside the mount/server (e.g. uploaded by another tool)
+        show up immediately instead of after `--dir-cache-time`.
+
+        - No `dir`: refreshes the root.
+        - `dir`, `dir2`, `dir3`…: every parameter starting with `dir` is a folder to refresh.
+        - `recursive: "true"`: refresh the whole tree (uses `--fast-list` if enabled).
+          ⚠️ Must be the **string** `"true"`; a JSON boolean gives an error.
+
+        Also a great way to **pre-warm** the cache after mounting.
+      security:
+        - basicAuth: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties:
+                type: string
+                description: Extra `dirN` parameters.
+              properties:
+                fs:
+                  type: string
+                  description: VFS to use (optional if only one is active).
+                dir:
+                  type: string
+                  description: Folder to refresh. Add `dir2`, `dir3`… for more.
+                recursive:
+                  type: string
+                  enum: ["true", "false"]
+                  description: Refresh the whole tree below each dir. A string, not a boolean.
+            examples:
+              root:
+                summary: Refresh the root folder
+                value:
+                  fs: "data:"
+              several:
+                summary: Refresh two folders
+                value:
+                  fs: "data:"
+                  dir: photos
+                  dir2: notes
+              recursive:
+                summary: Refresh everything (cache pre-warm)
+                value:
+                  fs: "data:"
+                  recursive: "true"
+      responses:
+        "200":
+          description: |
+            **Per-folder result** in `result`: `OK`, or an error message for that folder
+            (e.g. `file does not exist`). The call itself succeeds even if some folders fail.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  result:
+                    type: object
+                    additionalProperties:
+                      type: string
+              examples:
+                ok:
+                  summary: One OK, one missing
+                  value:
+                    result:
+                      photos: OK
+                      missing: file does not exist
+                root:
+                  summary: Root refreshed recursively
+                  value:
+                    result:
+                      "": OK
+        "500":
+          description: "**Wrong parameter type** (e.g. boolean `recursive`) or VFS not found/ambiguous."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                boolRecursive:
+                  summary: recursive sent as a boolean
+                  value:
+                    error: value must be string "recursive"=true
+                    input:
+                      fs: "data:"
+                      recursive: true
+                    path: vfs/refresh
+                    status: 500
+                noVfs:
+                  summary: Nothing mounted or served
+                  value:
+                    error: no VFS active and "fs" parameter not supplied
+                    input: {}
+                    path: vfs/refresh
+                    status: 500
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /vfs/forget:
+    post:
+      operationId: vfs_forget
+      tags:
+        - VFS
+      summary: Drop paths from the directory cache
+      description: |
+        **Forgets cached directory entries** so they're re-read from the remote the next
+        time they're accessed (lazy, unlike `vfs/refresh` which reads immediately).
+
+        - No paths: forget **everything**.
+        - Any parameter starting with `file` forgets that file; starting with `dir`
+          forgets that folder (`file`, `file2`, `dir`, `dir2`…).
+      security:
+        - basicAuth: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties:
+                type: string
+                description: Extra `fileN` / `dirN` parameters.
+              properties:
+                fs:
+                  type: string
+                  description: VFS to use (optional if only one is active).
+                file:
+                  type: string
+                  description: File to forget.
+                dir:
+                  type: string
+                  description: Folder to forget.
+            examples:
+              all:
+                summary: Forget the whole cache
+                value:
+                  fs: "data:"
+              some:
+                summary: Forget one file and one folder
+                value:
+                  fs: "data:"
+                  file: hello.txt
+                  dir: photos
+      responses:
+        "200":
+          description: "**Forgotten paths.** Paths that weren't cached aren't listed."
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  forgotten:
+                    type: array
+                    items:
+                      type: string
+              examples:
+                some:
+                  summary: Two paths forgotten
+                  value:
+                    forgotten:
+                      - hello.txt
+                      - photos
+                none:
+                  summary: Nothing was cached
+                  value:
+                    forgotten: []
+        "500":
+          description: "**VFS not found or ambiguous.**"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                noVfs:
+                  summary: Nothing mounted or served
+                  value:
+                    error: no VFS active and "fs" parameter not supplied
+                    input: {}
+                    path: vfs/forget
+                    status: 500
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /vfs/poll-interval:
+    post:
+      operationId: vfs_poll_interval
+      tags:
+        - VFS
+      summary: Get or change how often the remote is polled
+      description: |
+        Remotes that support change notifications (Google Drive, OneDrive, Dropbox, Box…)
+        are **polled for changes** every `--poll-interval` (default 1 m) so the VFS sees
+        remote changes. This endpoint reads or changes that interval live.
+
+        - No `interval`: returns the current status.
+        - `interval: "5m"`: set a new interval. `"0"` disables polling.
+        - `timeout`: how long to wait for the poller to accept the new value (default:
+          wait indefinitely).
+
+        Remotes without change notification (local, S3, WebDAV, memory) return an error.
+        Any parameter other than `fs`, `interval` and `timeout` is rejected with
+        `invalid parameter`.
+      security:
+        - basicAuth: []
       requestBody:
         content:
           application/json:
@@ -9046,33 +9297,101 @@ paths:
               properties:
                 fs:
                   type: string
+                  description: VFS to use (optional if only one is active).
                 interval:
                   type: string
-                  examples:
-                    - 1m
+                  description: New poll interval (duration), `0` to disable.
                 timeout:
                   type: string
-                  examples:
-                    - 30s
+                  description: Max wait for the change to apply (duration).
+            examples:
+              get:
+                summary: Read the current interval
+                value:
+                  fs: "gdrive:"
+              set:
+                summary: Poll every 5 minutes
+                value:
+                  fs: "gdrive:"
+                  interval: 5m
+                  timeout: 10s
+              disable:
+                summary: Disable polling
+                value:
+                  fs: "gdrive:"
+                  interval: "0"
       responses:
         "200":
-          description: Success.
+          description: |
+            **Status.** `enabled` (polling on), `interval` (current/new value as
+            `raw` nanoseconds and `seconds`/`string`), `supported` and, when setting,
+            `timeout` (whether the timeout was hit).
           content:
             application/json:
               schema:
                 type: object
-                description: "Empty response on success."
+                properties:
+                  enabled:
+                    type: boolean
+                  supported:
+                    type: boolean
+                  timeout:
+                    type: boolean
+                  interval:
+                    type: object
+                    properties:
+                      raw:
+                        type: integer
+                      seconds:
+                        type: number
+                      string:
+                        type: string
+              examples:
+                status:
+                  summary: Polling every minute
+                  value:
+                    enabled: true
+                    supported: true
+                    interval:
+                      raw: 60000000000
+                      seconds: 60
+                      string: 1m0s
+        "500":
+          description: "**Remote doesn't support polling**, or VFS not found."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                unsupported:
+                  summary: Not supported (e.g. local disk)
+                  value:
+                    error: poll-interval is not supported by this remote
+                    input:
+                      fs: "data:"
+                    path: vfs/poll-interval
+                    status: 500
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
   /vfs/queue:
     post:
       operationId: vfs_queue
       tags:
         - VFS
-      summary: Get VFS upload queue
-      description: >-
-        Returns the list of files waiting to be uploaded to the remote from the
-        VFS write-back cache. Each item shows the file name, size, number of
-        retry attempts, and whether it is currently uploading. Useful for monitoring
-        pending writes when using VFS cache in writes or full mode.
+      summary: Show the upload queue
+      description: |
+        Lists **files waiting to be uploaded** (or uploading) from the VFS write cache.
+        Only meaningful with `--vfs-cache-mode` `writes` or `full`. With cache mode `off`
+        the result is `{}`. Public: no auth needed.
+
+        Each item: `name`, `id` (use with `vfs/queue-set-expiry`), `size`, `expiry`
+        (seconds until eligible for upload, can be negative), `tries`, `delay`
+        (seconds between attempts) and `uploading`. Only the lowest `--transfers` expiry
+        times upload at once, so items with negative expiry may still be waiting.
+      security: []
       requestBody:
         content:
           application/json:
@@ -9081,80 +9400,185 @@ paths:
               properties:
                 fs:
                   type: string
+                  description: VFS to use (optional if only one is active).
+            examples:
+              byFs:
+                summary: Queue of the VFS serving data:
+                value:
+                  fs: "data:"
       responses:
         "200":
-          description: Success.
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  type: object
-                  properties:
-                    name:
-                      type: string
-                    id:
-                      type: integer
-                    size:
-                      type: integer
-                    tries:
-                      type: integer
-                    uploading:
-                      type: boolean
-                    expiry:
-                      type: number
-                      description: "Seconds until file is eligible for transfer."
-                    delay:
-                      type: number
-                      description: "Seconds between upload attempts."
-  /vfs/queue-set-expiry:
-    post:
-      operationId: vfs_queue-set-expiry
-      tags:
-        - VFS
-      summary: Set expiry for queued upload
-      description: >-
-        Sets or changes the expiry time for a file in the VFS upload queue. Use
-        this to prioritize or delay specific uploads. The expiry value is a Unix
-        timestamp, or set relative to true to interpret the value as seconds from
-        now. The item ID can be found via vfs/queue.
-      requestBody:
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                fs:
-                  type: string
-                id:
-                  type: integer
-                expiry:
-                  type: number
-                relative:
-                  type: boolean
-              required:
-                - id
-                - expiry
-      responses:
-        "200":
-          description: Success.
+          description: "**The queue.** `{}` when the cache mode is off; `{\"queue\": []}` when nothing is waiting."
           content:
             application/json:
               schema:
                 type: object
-                description: "Empty response on success."
-        "400":
-          description: Missing required parameter.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/BadRequestResponse"
+                properties:
+                  queue:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name:
+                          type: string
+                        id:
+                          type: integer
+                        size:
+                          type: integer
+                        expiry:
+                          type: number
+                        tries:
+                          type: integer
+                        delay:
+                          type: number
+                        uploading:
+                          type: boolean
+              examples:
+                waiting:
+                  summary: Two files queued, one uploading
+                  value:
+                    queue:
+                      - name: photos/new.jpg
+                        id: 3
+                        size: 2048576
+                        expiry: -0.5
+                        tries: 0
+                        delay: 5
+                        uploading: true
+                      - name: notes/draft.md
+                        id: 4
+                        size: 79
+                        expiry: 4.2
+                        tries: 0
+                        delay: 5
+                        uploading: false
+                empty:
+                  summary: Nothing waiting
+                  value:
+                    queue: []
+                cacheOff:
+                  summary: Cache mode off
+                  value: {}
         "500":
-          description: Error.
+          description: "**VFS not found or ambiguous.**"
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ErrorResponse"
+                $ref: "#/components/schemas/RcError"
+              examples:
+                noVfs:
+                  summary: Nothing mounted or served
+                  value:
+                    error: no VFS active and "fs" parameter not supplied
+                    input: {}
+                    path: vfs/queue
+                    status: 500
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /vfs/queue-set-expiry:
+    post:
+      operationId: vfs_queue_set_expiry
+      tags:
+        - VFS
+      summary: Upload a queued file sooner or later
+      description: |
+        Changes **when a queued file becomes eligible for upload**. Get its `id` from
+        `vfs/queue` first.
+
+        - `expiry`: seconds from now. A big negative number (e.g. `-1000000000`) means
+          "upload as soon as possible"; a big positive number delays it.
+        - `relative: true`: add `expiry` to the current value instead.
+
+        No effect on items already uploading. Needs `--vfs-cache-mode` `writes`/`full`.
+      security:
+        - basicAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                fs:
+                  type: string
+                  description: VFS to use (optional if only one is active).
+                id:
+                  type: integer
+                  description: Item ID from `vfs/queue`.
+                expiry:
+                  type: number
+                  description: New expiry in seconds (negative = now).
+                relative:
+                  type: boolean
+                  default: false
+                  description: Treat expiry as relative to the current expiry.
+              required:
+                - id
+                - expiry
+            examples:
+              now:
+                summary: Upload item 4 as soon as possible
+                value:
+                  fs: "data:"
+                  id: 4
+                  expiry: -1000000000
+              delay:
+                summary: Delay item 4 by another 60 s
+                value:
+                  fs: "data:"
+                  id: 4
+                  expiry: 60
+                  relative: true
+      responses:
+        "200":
+          description: "**Expiry updated.**"
+          content:
+            application/json:
+              schema:
+                type: object
+              examples:
+                done:
+                  summary: Done
+                  value: {}
+        "400":
+          description: "**VFS cache not in use** (cache mode off) or a parameter is missing."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                noCache:
+                  summary: Cache mode off
+                  value:
+                    error: can't call this unless using the VFS cache
+                    input:
+                      expiry: 10
+                      fs: "data:"
+                      id: 1
+                    path: vfs/queue-set-expiry
+                    status: 400
+        "500":
+          description: "**Item not in the queue** (already uploaded?) or VFS not found."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                notFound:
+                  summary: Unknown id
+                  value:
+                    error: id not found in queue
+                    input:
+                      expiry: -1000
+                      fs: "data:"
+                      id: 999
+                    path: vfs/queue-set-expiry
+                    status: 500
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
   /serve/start:
     post:
       operationId: serve_start
