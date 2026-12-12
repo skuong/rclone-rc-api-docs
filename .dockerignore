@@ -1,0 +1,4 @@
+# Docker only needs the playground container files and the sample data.
+*
+!container/
+!examples/playground/sample-data/
