@@ -8499,163 +8499,146 @@ paths:
       operationId: mount_mount
       tags:
         - Mount
-      summary: Mount a remote
-      description: >-
-        Mounts a remote filesystem to a local directory via FUSE, making remote
-        files accessible as if they were local. The mount point directory must
-        already exist and be empty. Configure VFS cache settings via vfsOpt for
-        better performance with applications that need random access. Requires
-        FUSE to be installed on the host system.
+      summary: Mount a remote as a local folder
+      description: |
+        **Mounts a remote on a local directory** (or drive letter on Windows) so any
+        program can use its files. Like `rclone mount`, but managed through the API.
+
+        | Parameter | Meaning |
+        |---|---|
+        | `fs` | Remote to mount, e.g. `minio:playground` |
+        | `mountPoint` | Local directory (must exist and usually be empty). Windows: `X:`, `*` (next free letter) or a `\\server\share` UNC path |
+        | `mountType` | `mount`, `cmount` or `mount2` (see `mount/types`). Default: first available |
+        | `vfsOpt` | [VFS options](#model/vfsoptions), e.g. `{"CacheMode": "writes"}` |
+        | `mountOpt` | [Mount options](#model/mountoptions), e.g. `{"AllowOther": true}` |
+
+        Options can also be passed **flat** with CLI names (`vfs_cache_mode`, `allow_other`,
+        `volname`…). Nested `vfsOpt`/`mountOpt` win over flat ones.
+
+        💡 For most apps use `vfs_cache_mode: "writes"` (or `full`). With `off` many
+        programs can't write files that need seeking.
+
+        **Requirements:** FUSE on Linux (`fusermount3`), macFUSE/FUSE-T on macOS, WinFsp on
+        Windows. In Docker: `--device /dev/fuse --cap-add SYS_ADMIN` (and
+        `--security-opt apparmor:unconfined` on some hosts).
+
+        **CLI:** `rclone mount minio:playground /mnt/playground --vfs-cache-mode writes`
       security:
         - basicAuth: []
       requestBody:
+        required: true
         content:
           application/json:
             schema:
-              type: object
-              properties:
-                fs:
-                  type: string
-                  examples:
-                    - "drive:"
-                mountPoint:
-                  type: string
-                  examples:
-                    - /mnt/drive
-                mountType:
-                  type: string
-                  enum:
-                    - mount
-                    - cmount
-                    - mount2
-                mountOpt:
-                  $ref: "#/components/schemas/MountOptions"
-                vfsOpt:
-                  $ref: "#/components/schemas/VfsOptions"
-              required:
-                - fs
-                - mountPoint
-            example:
-              fs: "drive:"
-              mountPoint: /mnt/drive
-              vfsOpt:
-                CacheMode: 3
-              mountOpt:
-                AllowOther: true
+              allOf:
+                - type: object
+                  properties:
+                    fs:
+                      $ref: "#/components/schemas/Fs"
+                    mountPoint:
+                      type: string
+                      description: Local path to mount on.
+                    mountType:
+                      type: string
+                      description: Mount implementation (`mount`, `cmount`, `mount2`, `nfsmount`).
+                    vfsOpt:
+                      $ref: "#/components/schemas/VfsOptions"
+                    mountOpt:
+                      $ref: "#/components/schemas/MountOptions"
+                  required:
+                    - fs
+                    - mountPoint
+                - $ref: "#/components/schemas/SpecialParams"
+            examples:
+              basic:
+                summary: Mount a bucket on Linux
+                value:
+                  fs: "minio:playground"
+                  mountPoint: /mnt/playground
+              writes:
+                summary: With write caching and allow_other (flat options)
+                value:
+                  fs: "webdav:"
+                  mountPoint: /mnt/webdav
+                  vfs_cache_mode: writes
+                  allow_other: true
+              nested:
+                summary: Nested vfsOpt / mountOpt objects
+                value:
+                  fs: "data:"
+                  mountPoint: /mnt/data
+                  mountType: mount
+                  vfsOpt:
+                    CacheMode: full
+                    CacheMaxSize: 1G
+                  mountOpt:
+                    AllowOther: true
+                    VolumeName: Playground
+              windows:
+                summary: Windows, next free drive letter
+                value:
+                  fs: "minio:playground"
+                  mountPoint: "*"
+                  mountType: cmount
       responses:
         "200":
-          description: Success.
+          description: |
+            **Mounted.** `mountPoint` is the path actually used (on Windows with `*` it's the
+            allocated drive letter). The mount stays until `mount/unmount` or rclone exits.
           content:
             application/json:
               schema:
                 type: object
-                description: "Empty response on success."
+                properties:
+                  mountPoint:
+                    type: string
+              examples:
+                linux:
+                  summary: Mounted
+                  value:
+                    mountPoint: /mnt/playground
+                windows:
+                  summary: Windows drive letter chosen
+                  value:
+                    mountPoint: "X:"
         "400":
-          description: Missing required parameter.
+          description: "**Missing parameter** (`fs` or `mountPoint`)."
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/BadRequestResponse"
-        "403":
-          description: Authentication required.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ForbiddenResponse"
+                $ref: "#/components/schemas/RcError"
+              examples:
+                noMountPoint:
+                  summary: Missing mountPoint
+                  value:
+                    error: Didn't find key "mountPoint" in input
+                    input:
+                      fs: "data:"
+                    path: mount/mount
+                    status: 400
         "500":
-          description: Error.
+          description: |
+            **Mount failed.** Most often FUSE isn't installed/available (common in Docker
+            without `/dev/fuse`), the mount point doesn't exist or isn't empty, or it's
+            already mounted.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ErrorResponse"
-  /mount/unmount:
-    post:
-      operationId: mount_unmount
-      tags:
-        - Mount
-      summary: Unmount a mount point
-      description: >-
-        Unmounts a previously mounted remote filesystem by its mount point path.
-        Any pending VFS cache uploads will be flushed before unmounting. If
-        processes are actively using the mount point, the unmount may fail.
-      security:
-        - basicAuth: []
-      requestBody:
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                mountPoint:
-                  type: string
-                  examples:
-                    - /mnt/drive
-              required:
-                - mountPoint
-      responses:
-        "200":
-          description: Success.
-          content:
-            application/json:
-              schema:
-                type: object
-                description: "Empty response on success."
-        "400":
-          description: Missing required parameter.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/BadRequestResponse"
+                $ref: "#/components/schemas/RcError"
+              examples:
+                noFuse:
+                  summary: FUSE not available
+                  value:
+                    error: 'failed to mount FUSE fs: fusermount: exec: "fusermount3": executable file not found in $PATH'
+                    input:
+                      fs: "data:"
+                      mountPoint: /mnt/data
+                    path: mount/mount
+                    status: 500
+        "401":
+          $ref: "#/components/responses/Unauthorized"
         "403":
-          description: Authentication required.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ForbiddenResponse"
-        "500":
-          description: Error.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-  /mount/unmountall:
-    post:
-      operationId: mount_unmountall
-      tags:
-        - Mount
-      summary: Unmount all mount points
-      description: >-
-        Unmounts all currently mounted remote filesystems at once. Useful for
-        cleanup before shutting down the rclone server. All pending VFS cache
-        uploads will be flushed before unmounting each mount point.
-      security:
-        - basicAuth: []
-      responses:
-        "200":
-          description: Success.
-          content:
-            application/json:
-              schema:
-                type: object
-                description: "Empty response on success."
-        "403":
-          description: Authentication required.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ForbiddenResponse"
-        "500":
-          description: Error.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-      requestBody:
-        content:
-          application/json:
-            schema:
-              type: object
-            example:
+          $ref: "#/components/responses/Forbidden"
 
   /mount/listmounts:
     post:
@@ -8663,13 +8646,25 @@ paths:
       tags:
         - Mount
       summary: List active mounts
-      description: >-
-        Returns a list of all currently active mount points, including which remote
-        is mounted where and when each mount was created. Use this to check the
-        status of your mounts or find the mount point path needed for unmounting.
+      description: |
+        Lists the **mounts created through the API**, with their remote and mount time.
+        Use a `MountPoint` from here with `mount/unmount`.
+
+        (Mounts started with a separate `rclone mount` command aren't listed.)
+      security:
+        - basicAuth: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+            examples:
+              empty:
+                summary: No parameters needed
+                value: {}
       responses:
         "200":
-          description: Success.
+          description: "**Active mounts.** Empty array if none."
           content:
             application/json:
               schema:
@@ -8682,32 +8677,58 @@ paths:
                       properties:
                         Fs:
                           type: string
+                          description: Remote that is mounted.
                         MountPoint:
                           type: string
+                          description: Where it is mounted.
                         MountedOn:
                           type: string
-                          format: date-time
-      requestBody:
-        content:
-          application/json:
-            schema:
-              type: object
-            example:
+                          description: When it was mounted (RFC 3339).
+              examples:
+                one:
+                  summary: One mount
+                  value:
+                    mountPoints:
+                      - Fs: "minio:playground"
+                        MountPoint: /mnt/playground
+                        MountedOn: "2026-12-12T17:40:00.123456789Z"
+                none:
+                  summary: Nothing mounted
+                  value:
+                    mountPoints: []
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
 
   /mount/types:
     post:
       operationId: mount_types
       tags:
         - Mount
-      summary: List mount types
-      description: >-
-        Returns the list of mount implementation types available on this system
-        (e.g., mount, cmount, mount2). Available types depend on the OS and how
-        rclone was built. Use this to check which mount types you can pass to
-        mount/mount.
+      summary: List available mount implementations
+      description: |
+        Lists the **mount implementations compiled into this rclone**, the valid values
+        for `mountType` in `mount/mount`:
+
+        - `mount`: the default Go FUSE implementation (Linux, macOS, FreeBSD);
+        - `cmount`: cgo-FUSE, used on Windows (WinFsp) and in some builds;
+        - `mount2`: alternative Go FUSE implementation (Linux);
+        - `nfsmount`: mounts via a built-in NFS server (no FUSE needed, macOS/Linux).
+      security:
+        - basicAuth: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+            examples:
+              empty:
+                summary: No parameters needed
+                value: {}
       responses:
         "200":
-          description: Success.
+          description: "**Available mount types.**"
           content:
             application/json:
               schema:
@@ -8718,16 +8739,141 @@ paths:
                     items:
                       type: string
               examples:
-                - mountTypes:
-                    - mount
-                    - cmount
-                    - mount2
+                linux:
+                  summary: Official Linux build
+                  value:
+                    mountTypes:
+                      - mount
+                      - mount2
+                      - nfsmount
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /mount/unmount:
+    post:
+      operationId: mount_unmount
+      tags:
+        - Mount
+      summary: Unmount one mount
+      description: |
+        **Unmounts** a mount created with `mount/mount`. Pending uploads in the VFS cache
+        are not waited for. Check `vfs/stats` → `diskCache.uploadsQueued` first if you used
+        a write cache.
+      security:
+        - basicAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                mountPoint:
+                  type: string
+                  description: The mount point used when mounting.
+              required:
+                - mountPoint
+            examples:
+              unmount:
+                summary: Unmount /mnt/playground
+                value:
+                  mountPoint: /mnt/playground
+      responses:
+        "200":
+          description: "**Unmounted.**"
+          content:
+            application/json:
+              schema:
+                type: object
+              examples:
+                done:
+                  summary: Done
+                  value: {}
+        "400":
+          description: "**`mountPoint` missing.**"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                missing:
+                  summary: Missing mountPoint
+                  value:
+                    error: Didn't find key "mountPoint" in input
+                    input: {}
+                    path: mount/unmount
+                    status: 400
+        "500":
+          description: "**No such mount**, or the OS refused (e.g. files still open: `device or resource busy`)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                notFound:
+                  summary: Not mounted
+                  value:
+                    error: mount not found
+                    input:
+                      mountPoint: /mnt/nope
+                    path: mount/unmount
+                    status: 500
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /mount/unmountall:
+    post:
+      operationId: mount_unmountall
+      tags:
+        - Mount
+      summary: Unmount everything
+      description: |
+        **Unmounts all mounts** created through the API. Succeeds with `{}` when there's
+        nothing mounted. Returns an error if any unmount fails.
+      security:
+        - basicAuth: []
       requestBody:
         content:
           application/json:
             schema:
               type: object
-            example:
+            examples:
+              empty:
+                summary: No parameters needed
+                value: {}
+      responses:
+        "200":
+          description: "**All unmounted** (or nothing was mounted)."
+          content:
+            application/json:
+              schema:
+                type: object
+              examples:
+                done:
+                  summary: Done
+                  value: {}
+        "500":
+          description: "**At least one unmount failed** (e.g. busy)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                busy:
+                  summary: Mount busy
+                  value:
+                    error: "failed to umount FUSE fs: exit status 1: fusermount3: failed to unmount /mnt/playground: Device or resource busy"
+                    input: {}
+                    path: mount/unmountall
+                    status: 500
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
   /vfs/refresh:
     post:
       operationId: vfs_refresh
