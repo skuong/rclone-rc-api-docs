@@ -10969,16 +10969,23 @@ paths:
           $ref: "#/components/responses/Forbidden"
   /debug/set-block-profile-rate:
     post:
-      operationId: debug_set-block-profile-rate
+      operationId: debug_set_block_profile_rate
       tags:
         - Debug
-      summary: Set block profile rate
-      description: >-
-        Sets the Go runtime block profile rate, which controls how frequently
-        blocking events (like mutex waits and channel operations) are recorded in
-        profiles. Set to 0 to disable, or a positive number for the sampling rate
-        in nanoseconds. Intended for advanced performance debugging.
+      summary: Enable/disable goroutine blocking profiling
+      description: |
+        Controls **how often goroutine blocking events are sampled** for the blocking
+        profile: on average one event per `rate` nanoseconds spent blocked.
+        `rate: 1` records every event and `rate: 0` (or less) turns it off.
+
+        Then fetch the profile with `go tool pprof http://user:pass@localhost:5572/debug/pprof/block`.
+        ⚠️ Profiling slows rclone down: switch it off when done.
+
+        **CLI:** `rclone rc debug/set-block-profile-rate rate=1`
+      security:
+        - basicAuth: []
       requestBody:
+        required: true
         content:
           application/json:
             schema:
@@ -10988,38 +10995,72 @@ paths:
                   type: integer
               required:
                 - rate
+            examples:
+              all:
+                summary: Record every blocking event
+                value:
+                  rate: 1
+              off:
+                summary: Turn off
+                value:
+                  rate: 0
       responses:
         "200":
-          description: Success.
+          description: "**Applied.** Nothing is returned."
           content:
             application/json:
               schema:
                 type: object
-                description: "Empty response on success."
+              examples:
+                done:
+                  summary: Done
+                  value: {}
         "400":
-          description: Missing required parameter.
+          description: "**Parameter missing** or not an integer."
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/BadRequestResponse"
-        "500":
-          description: Error.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
+                $ref: "#/components/schemas/RcError"
+              examples:
+                missing:
+                  summary: Parameter missing
+                  value:
+                    error: Didn't find key "rate" in input
+                    input: {}
+                    path: debug/set-block-profile-rate
+                    status: 400
+                notInt:
+                  summary: Not an integer
+                  value:
+                    error: 'couldn''t parse key "rate" (x) as int64: strconv.ParseInt: parsing "x": invalid syntax'
+                    input:
+                      rate: x
+                    path: debug/set-block-profile-rate
+                    status: 400
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
   /debug/set-gc-percent:
     post:
-      operationId: debug_set-gc-percent
+      operationId: debug_set_gc_percent
       tags:
         - Debug
-      summary: Set GC percentage
-      description: >-
-        Sets the Go garbage collector target percentage. A value of 100 (the
-        default) means GC runs when the heap doubles in size. Lower values trigger
-        GC more often (using less memory but more CPU), higher values trigger it
-        less often. Set to -1 to disable automatic GC entirely.
+      summary: Tune Go garbage collection (GOGC)
+      description: |
+        Sets the Go **garbage collection target percentage** (like the `GOGC` env var): a
+        collection runs when new allocations reach this percentage of live memory after the
+        last one. Lower = less memory, more CPU. Default 100. A negative value disables
+        GC unless the memory limit is hit.
+
+        Returns the previous value, so you can restore it.
+
+        **CLI:** `rclone rc debug/set-gc-percent gc-percent=50`
+      security:
+        - basicAuth: []
       requestBody:
+        required: true
         content:
           application/json:
             schema:
@@ -11029,38 +11070,71 @@ paths:
                   type: integer
               required:
                 - gc-percent
+            examples:
+              lower:
+                summary: Use less memory (more CPU)
+                value:
+                  gc-percent: 50
+              default:
+                summary: Back to default
+                value:
+                  gc-percent: 100
       responses:
         "200":
-          description: Success.
+          description: "**Applied.** `existing-gc-percent` is the previous value."
           content:
             application/json:
               schema:
                 type: object
-                description: "Empty response on success."
+              examples:
+                prev:
+                  summary: Previous value
+                  value: {"existing-gc-percent": 100}
         "400":
-          description: Missing required parameter.
+          description: "**Parameter missing** or not an integer."
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/BadRequestResponse"
-        "500":
-          description: Error.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
+                $ref: "#/components/schemas/RcError"
+              examples:
+                missing:
+                  summary: Parameter missing
+                  value:
+                    error: Didn't find key "gc-percent" in input
+                    input: {}
+                    path: debug/set-gc-percent
+                    status: 400
+                notInt:
+                  summary: Not an integer
+                  value:
+                    error: 'couldn''t parse key "gc-percent" (x) as int64: strconv.ParseInt: parsing "x": invalid syntax'
+                    input:
+                      gc-percent: x
+                    path: debug/set-gc-percent
+                    status: 400
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
   /debug/set-mutex-profile-fraction:
     post:
-      operationId: debug_set-mutex-profile-fraction
+      operationId: debug_set_mutex_profile_fraction
       tags:
         - Debug
-      summary: Set mutex profile fraction
-      description: >-
-        Sets the fraction of mutex contention events that are reported in the
-        mutex profile. Set to 0 to disable, or a positive number N to report 1/N
-        of all events. Returns the previous rate. Intended for diagnosing lock
-        contention issues in advanced debugging scenarios.
+      summary: Enable/disable mutex contention profiling
+      description: |
+        Controls the **fraction of mutex contention events** reported in the mutex profile:
+        on average 1/`rate` events. `0` turns it off, and a negative value just **reads** the
+        current rate without changing it.
+
+        Then fetch the profile with `go tool pprof http://user:pass@localhost:5572/debug/pprof/mutex`.
+
+        **CLI:** `rclone rc debug/set-mutex-profile-fraction rate=1`
+      security:
+        - basicAuth: []
       requestBody:
+        required: true
         content:
           application/json:
             schema:
@@ -11070,43 +11144,78 @@ paths:
                   type: integer
               required:
                 - rate
+            examples:
+              all:
+                summary: Report every event
+                value:
+                  rate: 1
+              read:
+                summary: Read current rate only
+                value:
+                  rate: -1
+              off:
+                summary: Turn off
+                value:
+                  rate: 0
       responses:
         "200":
-          description: Success.
+          description: "**Applied.** `previousRate` is the rate before this call."
           content:
             application/json:
               schema:
                 type: object
-                properties:
-                  previousRate:
-                    type: integer
               examples:
-                - previousRate: 0
+                prev:
+                  summary: Was off
+                  value: {"previousRate": 0}
         "400":
-          description: Missing required parameter.
+          description: "**Parameter missing** or not an integer."
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/BadRequestResponse"
-        "500":
-          description: Error.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
+                $ref: "#/components/schemas/RcError"
+              examples:
+                missing:
+                  summary: Parameter missing
+                  value:
+                    error: Didn't find key "rate" in input
+                    input: {}
+                    path: debug/set-mutex-profile-fraction
+                    status: 400
+                notInt:
+                  summary: Not an integer
+                  value:
+                    error: 'couldn''t parse key "rate" (x) as int64: strconv.ParseInt: parsing "x": invalid syntax'
+                    input:
+                      rate: x
+                    path: debug/set-mutex-profile-fraction
+                    status: 400
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
   /debug/set-soft-memory-limit:
     post:
-      operationId: debug_set-soft-memory-limit
+      operationId: debug_set_soft_memory_limit
       tags:
         - Debug
-      summary: Set soft memory limit
-      description: >-
-        Sets the Go runtime soft memory limit in bytes. When memory usage
-        approaches this limit, the garbage collector will run more aggressively
-        to try to stay under it. This is a soft limit — rclone may briefly exceed
-        it. Useful for constraining rclone memory usage on shared or
-        resource-limited systems.
+      summary: Set a soft memory limit for rclone
+      description: |
+        Sets the Go runtime's **soft memory limit** in **bytes** (like `GOMEMLIMIT`). The
+        runtime collects garbage more aggressively and returns memory to the OS to stay under it.
+        This is useful in containers with tight memory limits.
+
+        - A negative value doesn't change anything: it just **returns the current limit**.
+        - `9223372036854775807` (max int64) means "no limit" (the default).
+        - A limit lower than what rclone actually needs makes GC run almost constantly.
+          rclone keeps working, but slowly.
+
+        **CLI:** `rclone rc debug/set-soft-memory-limit mem-limit=536870912`
+      security:
+        - basicAuth: []
       requestBody:
+        required: true
         content:
           application/json:
             schema:
@@ -11114,30 +11223,54 @@ paths:
               properties:
                 mem-limit:
                   type: integer
-                  examples:
-                    - 1073741824
               required:
                 - mem-limit
+            examples:
+              512MiB:
+                summary: Limit to 512 MiB
+                value:
+                  mem-limit: 536870912
+              read:
+                summary: Read current limit only
+                value:
+                  mem-limit: -1
       responses:
         "200":
-          description: Success.
+          description: "**Applied.** `existing-mem-limit` is the limit before this call (max int64 = none)."
           content:
             application/json:
               schema:
                 type: object
-                description: "Empty response on success."
+              examples:
+                prev:
+                  summary: No limit was set
+                  value: {"existing-mem-limit": 9223372036854775807}
         "400":
-          description: Missing required parameter.
+          description: "**Parameter missing** or not an integer."
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/BadRequestResponse"
-        "500":
-          description: Error.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
+                $ref: "#/components/schemas/RcError"
+              examples:
+                missing:
+                  summary: Parameter missing
+                  value:
+                    error: Didn't find key "mem-limit" in input
+                    input: {}
+                    path: debug/set-soft-memory-limit
+                    status: 400
+                notInt:
+                  summary: Not an integer
+                  value:
+                    error: 'couldn''t parse key "mem-limit" (x) as int64: strconv.ParseInt: parsing "x": invalid syntax'
+                    input:
+                      mem-limit: x
+                    path: debug/set-soft-memory-limit
+                    status: 400
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
   /pluginsctl/addPlugin:
     post:
       operationId: pluginsctl_addPlugin
