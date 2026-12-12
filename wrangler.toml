@@ -23,10 +23,9 @@ scheduling_policy = "durable_object"
 dockerfile = "./container/Dockerfile"
 build_context = "."
 
-[[durable_objects.bindings]]
-name = "RC_PLAYGROUND"
-class_name = "RcPlayground"
-
+# The Worker reaches this class through ctx.exports.RcPlayground rather than a
+# Durable Object binding: a binding to a class declared in `exports` is refused
+# until the class has been deployed once, which breaks preview builds.
 [exports.RcPlayground]
 type = "durable-object"
 storage = "sqlite"

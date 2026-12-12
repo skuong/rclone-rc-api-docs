@@ -3,16 +3,21 @@ import type { Env } from "./env";
 import { PLAYGROUND_PATH_PREFIX } from "./playground-config";
 import { findRateLimitRejection } from "./rate-limit";
 import { rcErrorResponse } from "./rc-error";
+import type { RcPlayground } from "./rc-playground";
 import { findRejection } from "./request-guard";
 import { identifyVisitor, visitorCookieHeader } from "./visitor";
 
 /**
  * Checks a /playground/* request, then sends it to the visitor's own
  * container. New visitors get a cookie so later requests reach the same one.
+ *
+ * `playgrounds` holds one RcPlayground Durable Object, and so one container,
+ * per visitor.
  */
 export async function handlePlaygroundRequest(
   request: Request,
   env: Env,
+  playgrounds: DurableObjectNamespace<RcPlayground>,
 ): Promise<Response> {
   const rcPath = toRcPath(new URL(request.url).pathname);
   const rejection = findRejection(request, rcPath);
@@ -26,7 +31,7 @@ export async function handlePlaygroundRequest(
     return rcErrorResponse(429, rateLimitMessage, rcPath);
   }
 
-  const playground = env.RC_PLAYGROUND.getByName(visitor.id);
+  const playground = playgrounds.getByName(visitor.id);
   const response = await playground.fetch(toContainerRequest(request, rcPath));
   if (!visitor.isNew) return response;
 

@@ -10,10 +10,10 @@ export { RcPlayground } from "./rc-playground";
  * first; every other path is served straight from the static assets.
  */
 export default {
-  fetch(request, env): Promise<Response> {
+  fetch(request, env, ctx): Promise<Response> {
     const { pathname } = new URL(request.url);
     if (pathname.startsWith(`${PLAYGROUND_PATH_PREFIX}/`)) {
-      return handlePlaygroundRequest(request, env);
+      return handlePlaygroundRequest(request, env, ctx.exports.RcPlayground);
     }
     return env.ASSETS.fetch(request);
   },
