@@ -38,7 +38,30 @@ info:
 
     ## Quick start
 
-    ### Option A: rclone on your machine
+    ### Option A: the live playground on this site (nothing to install)
+
+    On the hosted docs, pick the server **Live playground on this site** above any
+    request and press **Test Request**. Your browser gets its own rclone server,
+    started on demand with sample files and six ready-made remotes:
+
+    | Remote | What it is | Try |
+    |---|---|---|
+    | `data:` | Local folder `/data`, pre-filled with sample files | `{"fs":"data:","remote":""}` |
+    | `mem:` | In-memory storage, empty | a scratch destination for copies |
+    | `s3:` | S3-compatible storage served by `rclone serve s3` | bucket `s3:playground` |
+    | `minio:` | A real [MinIO](https://github.com/minio/minio) server | bucket `minio:playground` |
+    | `webdav:` | A WebDAV server (`rclone serve webdav`) | `{"fs":"webdav:","remote":""}` |
+    | `secret:` | Encrypted ([crypt](https://rclone.org/crypt/)) remote stored in `data:encrypted` | files are encrypted on disk |
+
+    No login is needed: leave the **Authentication** box empty. The first request
+    can take several seconds while your server starts. After 10 minutes without
+    requests it shuts down, and the next request starts again from fresh sample
+    files. A few commands are turned off there because they would stop the server
+    or need things it doesn't have: `core/command`, `core/quit`, `rc/fatal`,
+    `rc/panic`, `operations/copyurl` (no internet access), `mount/mount` and `debug/*`.
+    Uploads are limited to 10 MiB.
+
+    ### Option B: rclone on your machine
 
     [Install rclone](https://rclone.org/install/), then start the RC server:
 
@@ -76,7 +99,7 @@ info:
     > `curl -d '{"hello":"world"}'` is sent as a *form*, and rclone answers
     > `{"{\"hello\":\"world\"}": ""}`. See *Sending requests* below.
 
-    ### Option B: the Docker playground (recommended for exploring)
+    ### Option C: the Docker playground on your machine
 
     The repository ships a ready-made playground with sample files and five
     pre-configured remotes, so every example on this page works as-is:
@@ -334,6 +357,8 @@ externalDocs:
   description: Official rclone RC documentation
   url: https://rclone.org/rc/
 servers:
+  - url: /playground
+    description: Live playground on this site (your own rclone server, no login)
   - url: http://localhost:5572
     description: Local rclone RC server or the Docker playground (default port)
   - url: http://localhost:{port}
@@ -517,6 +542,7 @@ components:
         HTTP Basic authentication with the credentials rclone was started with
         (`--rc-user` / `--rc-pass`, or a user from `--rc-htpasswd`).
         The Docker playground uses **admin / rcadminpass**.
+        The live playground on this site needs no login.
         Leave empty if the server runs with `--rc-no-auth`.
 
   responses:

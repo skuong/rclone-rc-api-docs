@@ -89,13 +89,50 @@ without a login.
 > `--rc-web-gui` was removed in rclone v1.76 and now stops rclone at startup. For a
 > web UI, use `rclone gui`.
 
-## III. Checking the docs
+## III. Live playground on Cloudflare
+
+The hosted docs come with a live playground: pick **Live playground on this site**
+as the server and every visitor gets their own rclone RC server, with local, memory,
+S3, MinIO, WebDAV and encrypted remotes already filled with sample files. Nothing
+to install.
+
+How it works:
+
+- A Cloudflare Worker ([`worker/`](worker)) serves the docs and sends requests for
+  `/playground/*` to the visitor's own container. A cookie ties each browser to its
+  container.
+- Each container ([`container/`](container)) runs `rclone rcd`, `rclone serve s3`,
+  `rclone serve webdav` and MinIO, seeded from
+  [`examples/playground/sample-data`](examples/playground/sample-data). It has no
+  internet access and sleeps after 10 idle minutes; the next visit starts fresh.
+- The Worker turns off commands that would stop the server or that it can't run
+  (`core/command`, `core/quit`, `rc/fatal`, `rc/panic`, `operations/copyurl`,
+  `mount/mount`, `debug/*`) and limits uploads to 10 MiB. Per IP address it allows
+  120 requests and 5 new playgrounds a minute (`[[ratelimits]]` in
+  [`wrangler.toml`](wrangler.toml)).
+
+### Run and deploy it
+
+You need Docker running, because wrangler builds the container image. The first
+build compiles MinIO from source (MinIO stopped publishing images in 2025), which
+takes a few minutes; later builds reuse it.
+
+```bash
+pnpm dev:worker   # docs + playground on http://localhost:8787
+pnpm deploy       # build the docs and deploy the Worker and container
+```
+
+Containers need the Workers Paid plan. See
+[Cloudflare's pricing](https://developers.cloudflare.com/workers/platform/pricing/).
+
+## IV. Checking the docs
 
 ```bash
 pnpm validate        # OpenAPI validity + doc-quality rules for every endpoint
 pnpm validate --rc-url=http://localhost:5572 --rc-auth=admin:rcadminpass
                      # ...and compare with the commands a running rclone reports
 pnpm try-examples    # send every request example to the playground
+pnpm test            # unit tests for the playground Worker
 ```
 
 The spec lives in [`public/openapi.yaml`](public/openapi.yaml).
