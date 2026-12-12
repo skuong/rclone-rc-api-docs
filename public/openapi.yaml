@@ -91,7 +91,7 @@ info:
     |---|---|---|
     | `data:` | Local folder `/data`, pre-filled with sample files | `{"fs":"data:","remote":""}` |
     | `mem:` | In-memory storage, empty, lost on restart | a scratch destination for copies |
-    | `minio:` | S3-compatible object storage ([MinIO](https://min.io), console on http://localhost:9001) | bucket `minio:playground` |
+    | `s3:` | S3-compatible object storage (served by `rclone serve s3`, API on http://localhost:9000) | bucket `s3:playground` |
     | `webdav:` | A WebDAV server (powered by `rclone serve webdav`) | `{"fs":"webdav:","remote":""}` |
     | `secret:` | Encrypted ([crypt](https://rclone.org/crypt/)) remote stored in `data:encrypted` | files are encrypted on disk |
 
@@ -101,7 +101,7 @@ info:
     are reachable from your machine.
 
     See [`examples/README.md`](https://github.com/skuong/rclone-rc-api-docs/tree/main/examples)
-    for the smaller single-purpose setups (local files, MinIO/S3, WebDAV).
+    for the smaller single-purpose setups (local files, S3, WebDAV).
 
     ---
 
@@ -190,7 +190,7 @@ info:
     | Value | Meaning |
     |---|---|
     | `"data:"` | Root of the remote named `data` in the config file |
-    | `"minio:playground/photos"` | Bucket `playground`, folder `photos` on remote `minio` |
+    | `"s3:playground/photos"` | Bucket `playground`, folder `photos` on remote `s3` |
     | `"/tmp"` or `"C:/Users"` | A local path (no remote needed) |
     | `":memory:"` | An on-the-fly remote of type `memory` (no config entry) |
     | `":s3,provider=Minio,endpoint='http://minio:9000':bucket"` | On-the-fly remote with options ([connection string](https://rclone.org/docs/#connection-strings)) |
@@ -793,7 +793,7 @@ components:
     Fs:
       description: |
         **Which storage to use.** Usually a string such as `"data:"`,
-        `"minio:playground/photos"`, `"/tmp"` or `":memory:"`. Can also be a JSON
+        `"s3:playground/photos"`, `"/tmp"` or `":memory:"`. Can also be a JSON
         object that configures a remote on the fly
         (`{"type":"local","_root":"/tmp"}` or `{"_name":"data","_root":"photos"}`).
       oneOf:
@@ -815,7 +815,7 @@ components:
               description: Path inside the remote.
       examples:
         - "data:"
-        - "minio:playground"
+        - "s3:playground"
         - "/tmp"
         - type: local
           _root: /tmp
@@ -2140,7 +2140,10 @@ paths:
                       Free: 259963346944
                       Total: 270553174016
         "500":
-          description: "**Directory doesn't exist** (or can't be read)."
+          description: |
+            **Directory doesn't exist** (or can't be read). With no `dir`, this also happens
+            when rclone's cache directory hasn't been created yet, e.g. in a fresh Docker container
+            before anything used the cache.
           content:
             application/json:
               schema:
@@ -2152,6 +2155,13 @@ paths:
                     error: no such file or directory
                     input:
                       dir: /nope
+                    path: core/du
+                    status: 500
+                noCacheDir:
+                  summary: Cache dir not created yet (no dir given)
+                  value:
+                    error: no such file or directory
+                    input: {}
                     path: core/du
                     status: 500
         "403":
@@ -2973,7 +2983,7 @@ paths:
         by environment variables (`RCLONE_CONFIG_<NAME>_TYPE=...`).
 
         Names are returned without the trailing colon. Add `:` to use one as an `fs`
-        (`"minio"` → `"minio:"`).
+        (`"s3"` → `"s3:"`).
 
         **CLI:** `rclone listremotes`
       security:
@@ -3006,7 +3016,7 @@ paths:
                     remotes:
                       - data
                       - mem
-                      - minio
+                      - s3
                       - secret
                       - webdav
                 none:
@@ -3066,10 +3076,10 @@ paths:
               required:
                 - name
             examples:
-              minio:
-                summary: Get the playground's MinIO remote
+              s3:
+                summary: Get the playground's S3 remote
                 value:
-                  name: minio
+                  name: s3
       responses:
         "200":
           description: "**The remote's key/value settings.** Always includes `type`. `{}` if the remote doesn't exist."
@@ -3080,15 +3090,14 @@ paths:
                 additionalProperties:
                   type: string
               examples:
-                minio:
-                  summary: An S3 (MinIO) remote
+                s3:
+                  summary: The playground's S3 remote
                   value:
                     type: s3
-                    provider: Minio
-                    access_key_id: minioadmin
-                    secret_access_key: minioadminpass
-                    endpoint: http://minio:9000
-                    region: us-east-1
+                    provider: Rclone
+                    access_key_id: playground
+                    secret_access_key: playgroundsecret
+                    endpoint: http://s3server:9000
                 sftp:
                   summary: Password values come back obscured
                   value:
@@ -3162,13 +3171,12 @@ paths:
                       remote: /data
                     mem:
                       type: memory
-                    minio:
+                    s3:
                       type: s3
-                      provider: Minio
-                      access_key_id: minioadmin
-                      secret_access_key: minioadminpass
-                      endpoint: http://minio:9000
-                      region: us-east-1
+                      provider: Rclone
+                      access_key_id: playground
+                      secret_access_key: playgroundsecret
+                      endpoint: http://s3server:9000
                     secret:
                       type: crypt
                       remote: data:encrypted
@@ -3247,7 +3255,7 @@ paths:
                   type: alias
                   parameters:
                     remote: /data/photos
-              minio:
+              s3:
                 summary: S3-compatible storage (MinIO)
                 value:
                   name: mys3
@@ -3423,7 +3431,7 @@ paths:
               region:
                 summary: Change the S3 region
                 value:
-                  name: minio
+                  name: s3
                   parameters:
                     region: eu-west-1
               description:
@@ -3458,7 +3466,7 @@ paths:
                   value:
                     error: Didn't find key "parameters" in input
                     input:
-                      name: minio
+                      name: s3
                     path: config/update
                     status: 400
         "500":
@@ -3581,7 +3589,7 @@ paths:
         The response tells you which keys were actually removed; keys that weren't set
         are ignored.
 
-        **CLI:** `rclone config unset minio region`
+        **CLI:** `rclone config unset s3 region`
 
         *New in rclone v1.76.*
       security:
@@ -3608,7 +3616,7 @@ paths:
               region:
                 summary: Remove the region (and a key that doesn't exist)
                 value:
-                  name: minio
+                  name: s3
                   keys:
                     - region
                     - nokey
@@ -3642,7 +3650,7 @@ paths:
                   value:
                     error: Didn't find key "keys" in input
                     input:
-                      name: minio
+                      name: s3
                     path: config/unset
                     status: 400
         "500":
@@ -4218,9 +4226,9 @@ paths:
                     IncludeRule:
                       - "*.md"
               s3Bucket:
-                summary: List a MinIO / S3 bucket
+                summary: List an S3 bucket
                 value:
-                  fs: "minio:playground"
+                  fs: "s3:playground"
                   remote: ""
               localPath:
                 summary: List a local path without a configured remote
@@ -4854,11 +4862,11 @@ paths:
                   dstFs: "mem:"
                   dstRemote: backup/hello-copy.txt
               toS3:
-                summary: Upload a file to a MinIO bucket
+                summary: Upload a file to a S3 bucket
                 value:
                   srcFs: "data:"
                   srcRemote: photos/cat.jpg
-                  dstFs: "minio:playground"
+                  dstFs: "s3:playground"
                   dstRemote: images/cat.jpg
               rename:
                 summary: Duplicate within the same remote
@@ -4987,11 +4995,11 @@ paths:
                   dstFs: "data:"
                   dstRemote: notes/done.md
               moveToS3:
-                summary: Move a file to MinIO (removes the local copy)
+                summary: Move a file to S3 (removes the local copy)
                 value:
                   srcFs: "data:"
                   srcRemote: hello.txt
-                  dstFs: "minio:playground"
+                  dstFs: "s3:playground"
                   dstRemote: archive/hello.txt
       responses:
         "200":
@@ -5116,7 +5124,7 @@ paths:
               auto:
                 summary: Keep the URL's file name
                 value:
-                  fs: "minio:playground"
+                  fs: "s3:playground"
                   remote: downloads
                   url: https://raw.githubusercontent.com/rclone/rclone/master/VERSION
                   autoFilename: true
@@ -5213,7 +5221,7 @@ paths:
               bucket:
                 summary: Create an S3 bucket
                 value:
-                  fs: "minio:"
+                  fs: "s3:"
                   remote: new-bucket
       responses:
         "200":
@@ -5511,7 +5519,7 @@ paths:
               async:
                 summary: Big tree, in the background
                 value:
-                  fs: "minio:playground"
+                  fs: "s3:playground"
                   remote: old-archive
                   _async: true
       responses:
@@ -5630,7 +5638,7 @@ paths:
               old:
                 summary: Delete files older than 30 days (flat filter style)
                 value:
-                  fs: "minio:playground/logs"
+                  fs: "s3:playground/logs"
                   min_age: 30d
               dryRun:
                 summary: Preview what would be deleted
@@ -6062,9 +6070,9 @@ paths:
                 value:
                   fs: "data:"
               s3:
-                summary: MinIO / S3
+                summary: S3 (bucket-based)
                 value:
-                  fs: "minio:"
+                  fs: "s3:"
       responses:
         "200":
           description: |
@@ -6239,7 +6247,7 @@ paths:
               download:
                 summary: Force by downloading (remote lacks this hash)
                 value:
-                  fs: "minio:playground"
+                  fs: "s3:playground"
                   hashType: sha256
                   download: true
       responses:
@@ -6476,7 +6484,7 @@ paths:
 
         A mismatch is **not** an HTTP error: you get 200 with `success: false`.
 
-        **CLI:** `rclone check data: minio:playground`
+        **CLI:** `rclone check data: s3:playground`
       security:
         - basicAuth: []
       requestBody:
@@ -6545,14 +6553,14 @@ paths:
                 summary: Full combined report
                 value:
                   srcFs: "data:"
-                  dstFs: "minio:playground"
+                  dstFs: "s3:playground"
                   combined: true
                   match: true
               oneWay:
                 summary: Every source file must exist on the destination
                 value:
                   srcFs: "data:photos"
-                  dstFs: "minio:playground/photos"
+                  dstFs: "s3:playground/photos"
                   oneWay: true
               sizeOnly:
                 summary: Quick size-only check
@@ -6696,7 +6704,7 @@ paths:
           pre-signed URLs max out at 7 days).
         - `unlink: true`: remove an existing link instead.
 
-        **CLI:** `rclone link minio:playground/hello.txt --expire 1h`
+        **CLI:** `rclone link s3:playground/hello.txt --expire 1h`
       security:
         - basicAuth: []
       requestBody:
@@ -6727,7 +6735,7 @@ paths:
               s3:
                 summary: Pre-signed S3 URL valid 1 hour
                 value:
-                  fs: "minio:playground"
+                  fs: "s3:playground"
                   remote: hello.txt
                   expire: 1h
               unlink:
@@ -6750,7 +6758,7 @@ paths:
                 s3:
                   summary: S3 pre-signed URL
                   value:
-                    url: "http://minio:9000/playground/hello.txt?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=minioadmin%2F20261212%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261212T173000Z&X-Amz-Expires=3600&X-Amz-SignedHeaders=host&X-Amz-Signature=3f1c…"
+                    url: "http://s3server:9000/playground/hello.txt?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=playground%2F20261212%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261212T175730Z&X-Amz-Expires=3600&X-Amz-SignedHeaders=host&x-id=GetObject&X-Amz-Signature=98331def7eeccd0ad8bb1689110c0a94cadb20f30da582b44aeb21b2ed100399"
         "400":
           description: "**Missing parameter.**"
           content:
@@ -6778,7 +6786,7 @@ paths:
                   value:
                     error: object not found
                     input:
-                      fs: "minio:playground"
+                      fs: "s3:playground"
                       remote: nope.txt
                     path: operations/publiclink
                     status: 404
@@ -7031,9 +7039,10 @@ paths:
                 - $ref: "#/components/schemas/SpecialParams"
             examples:
               s3:
-                summary: Abort old multipart uploads on MinIO
+                summary: Abort old multipart uploads on S3
+                description: Works on AWS, MinIO, Ceph… The playground's `rclone serve s3` doesn't support it and returns a 500.
                 value:
-                  fs: "minio:playground"
+                  fs: "s3:playground"
       responses:
         "200":
           description: "**Cleaned up.**"
@@ -7076,6 +7085,14 @@ paths:
                       fs: "data:"
                     path: operations/cleanup
                     status: 500
+                serverRefused:
+                  summary: S3 server without multipart listing (the playground's rclone serve s3)
+                  value:
+                    error: 'list multipart uploads bucket "playground" key "": operation error S3: ListMultipartUploads, https response error StatusCode: 404, RequestID: B51EFF809B8D832C, api error NoSuchUpload: NoSuchUpload'
+                    input:
+                      fs: "s3:playground"
+                    path: operations/cleanup
+                    status: 500
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -7108,7 +7125,7 @@ paths:
 
         ⚠️ It **writes files** into your remote. Try it on `mem:` first.
 
-        **CLI:** `rclone index minio:website`
+        **CLI:** `rclone index s3:website`
 
         *New in rclone v1.76.*
       security:
@@ -7166,11 +7183,11 @@ paths:
               basic:
                 summary: index.html in every folder of a bucket
                 value:
-                  fs: "minio:playground"
+                  fs: "s3:playground"
               jsonToo:
                 summary: HTML + JSON listings, two levels deep, skip /private
                 value:
-                  fs: "minio:playground"
+                  fs: "s3:playground"
                   opt:
                     output:
                       - index.html=html
@@ -7182,7 +7199,7 @@ paths:
               partial:
                 summary: Only re-index folders that changed
                 value:
-                  fs: "minio:playground"
+                  fs: "s3:playground"
                   opt:
                     changed:
                       - photos/new.jpg
@@ -7280,11 +7297,11 @@ paths:
                   srcFs: "data:"
                   dstFs: "mem:backup"
               toS3Async:
-                summary: Upload to MinIO in the background
+                summary: Upload to S3 in the background
                 description: Returns a jobid. Follow progress with core/stats {"group":"upload"}.
                 value:
                   srcFs: "data:"
-                  dstFs: "minio:playground/backup"
+                  dstFs: "s3:playground/backup"
                   _async: true
                   _group: upload
               report:
@@ -7307,14 +7324,14 @@ paths:
                 summary: Dry run with checksum comparison (flat options)
                 value:
                   srcFs: "data:"
-                  dstFs: "minio:playground"
+                  dstFs: "s3:playground"
                   dry_run: true
                   checksum: true
               tuned:
                 summary: 8 parallel transfers, 5 MiB/s limit
                 value:
                   srcFs: "data:"
-                  dstFs: "minio:playground"
+                  dstFs: "s3:playground"
                   _config:
                     Transfers: 8
                     BwLimit: 5M
@@ -7423,12 +7440,12 @@ paths:
         Safety tips:
         - **Preview first** with `"dry_run": true` (or `_config: {"DryRun": true}`) and a
           `combined` report.
-        - `_config: {"BackupDir": "minio:playground/deleted"}` moves deleted/overwritten
+        - `_config: {"BackupDir": "s3:playground/deleted"}` moves deleted/overwritten
           files there instead of losing them.
         - `_config: {"MaxDelete": 10}` aborts if more than 10 files would be deleted.
         - Excluded files are kept on the destination unless `DeleteExcluded` is set in `_filter`.
 
-        **CLI:** `rclone sync data: minio:playground/mirror`
+        **CLI:** `rclone sync data: s3:playground/mirror`
       security:
         - basicAuth: []
       requestBody:
@@ -7454,15 +7471,15 @@ paths:
                 - $ref: "#/components/schemas/SpecialParams"
             examples:
               mirror:
-                summary: Mirror to MinIO
+                summary: Mirror to S3
                 value:
                   srcFs: "data:"
-                  dstFs: "minio:playground/mirror"
+                  dstFs: "s3:playground/mirror"
               preview:
                 summary: Preview changes (dry run + report)
                 value:
                   srcFs: "data:"
-                  dstFs: "minio:playground/mirror"
+                  dstFs: "s3:playground/mirror"
                   dry_run: true
                   combined: true
               safe:
@@ -7485,7 +7502,7 @@ paths:
                 summary: Background sync with progress group
                 value:
                   srcFs: "data:"
-                  dstFs: "minio:playground/mirror"
+                  dstFs: "s3:playground/mirror"
                   _async: true
                   _group: mirror
       responses:
@@ -7586,7 +7603,7 @@ paths:
         - Great for "inbox → archive" workflows, combined with filters such as
           `_filter: {"MinAge": "1d"}`.
 
-        **CLI:** `rclone move data:inbox minio:playground/archive --delete-empty-src-dirs`
+        **CLI:** `rclone move data:inbox s3:playground/archive --delete-empty-src-dirs`
       security:
         - basicAuth: []
       requestBody:
@@ -7619,7 +7636,7 @@ paths:
                 summary: Move and clean up empty folders
                 value:
                   srcFs: "mem:inbox"
-                  dstFs: "minio:playground/archive"
+                  dstFs: "s3:playground/archive"
                   deleteEmptySrcDirs: true
               olderThanDay:
                 summary: Only files older than one day
@@ -7861,7 +7878,7 @@ paths:
                 summary: Newer file wins, background job
                 value:
                   path1: "data:work"
-                  path2: "minio:playground/work"
+                  path2: "s3:playground/work"
                   conflictResolve: newer
                   conflictLoser: num
                   resilient: true
@@ -8442,7 +8459,7 @@ paths:
 
         | Parameter | Meaning |
         |---|---|
-        | `fs` | Remote to mount, e.g. `minio:playground` |
+        | `fs` | Remote to mount, e.g. `s3:playground` |
         | `mountPoint` | Local directory (must exist and usually be empty). Windows: `X:`, `*` (next free letter) or a `\\server\share` UNC path |
         | `mountType` | `mount`, `cmount` or `mount2` (see `mount/types`). Default: first available |
         | `vfsOpt` | [VFS options](#model/vfsoptions), e.g. `{"CacheMode": "writes"}` |
@@ -8458,7 +8475,7 @@ paths:
         Windows. In Docker: `--device /dev/fuse --cap-add SYS_ADMIN` (and
         `--security-opt apparmor:unconfined` on some hosts).
 
-        **CLI:** `rclone mount minio:playground /mnt/playground --vfs-cache-mode writes`
+        **CLI:** `rclone mount s3:playground /mnt/playground --vfs-cache-mode writes`
       security:
         - basicAuth: []
       requestBody:
@@ -8489,7 +8506,7 @@ paths:
               basic:
                 summary: Mount a bucket on Linux
                 value:
-                  fs: "minio:playground"
+                  fs: "s3:playground"
                   mountPoint: /mnt/playground
               writes:
                 summary: With write caching and allow_other (flat options)
@@ -8513,7 +8530,7 @@ paths:
               windows:
                 summary: Windows, next free drive letter
                 value:
-                  fs: "minio:playground"
+                  fs: "s3:playground"
                   mountPoint: "*"
                   mountType: cmount
       responses:
@@ -8625,7 +8642,7 @@ paths:
                   summary: One mount
                   value:
                     mountPoints:
-                      - Fs: "minio:playground"
+                      - Fs: "s3:playground"
                         MountPoint: /mnt/playground
                         MountedOn: "2026-12-12T17:40:00.123456789Z"
                 none:
@@ -9600,7 +9617,7 @@ paths:
                 summary: WebDAV with login and write cache
                 value:
                   type: webdav
-                  fs: "minio:playground"
+                  fs: "s3:playground"
                   addr: ":8082"
                   user: dav
                   pass: davpass
@@ -9763,7 +9780,7 @@ paths:
                         addr: 0.0.0.0:8082
                         params:
                           addr: ":8082"
-                          fs: "minio:playground"
+                          fs: "s3:playground"
                           pass: davpass
                           type: webdav
                           user: dav
@@ -10477,8 +10494,7 @@ paths:
                   summary: Cache backend not active
                   value:
                     error: couldn't find method "cache/expire"
-                    input:
-                      remote: photos/
+                    input: {}
                     path: cache/expire
                     status: 404
         "500":
@@ -10592,6 +10608,20 @@ paths:
                       nope.txt:
                         Error: object not found
                         FetchedChunks: 0
+        "404":
+          description: "**No cache remote has been used yet**, so the endpoint isn't registered."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcError"
+              examples:
+                notRegistered:
+                  summary: Cache backend not active
+                  value:
+                    error: couldn't find method "cache/fetch"
+                    input: {}
+                    path: cache/fetch
+                    status: 404
         "500":
           description: "**`chunks` missing or malformed.**"
           content:
@@ -10768,7 +10798,7 @@ paths:
                 summary: s3 - restore objects from Glacier
                 value:
                   command: restore
-                  fs: "minio:playground/archive"
+                  fs: "s3:playground/archive"
                   opt:
                     priority: Standard
                     lifetime: "1"
@@ -11659,7 +11689,7 @@ paths:
       summary: Browse configured remotes in a browser (--rc-serve)
       description: |
         With **`--rc-serve`**, opening the RC address in a browser shows an **HTML list of
-        all configured remotes** (`[data:]`, `[minio:]`…). Each one links to the file
+        all configured remotes** (`[data:]`, `[s3:]`…). Each one links to the file
         browser at `/[remote:]/`.
 
         - Needs auth set up (or `--rc-no-auth`), because remote names are sensitive.
@@ -11695,7 +11725,7 @@ paths:
                   value: |
                     <!DOCTYPE html>
                     <html><head><title>List of all rclone remotes.</title>…</head>
-                    <body>… <a href="./[data:]/">[data:]</a> … <a href="./[minio:]/">[minio:]</a> …</body></html>
+                    <body>… <a href="./[data:]/">[data:]</a> … <a href="./[s3:]/">[s3:]</a> …</body></html>
         "403":
           description: "**No auth set up** on the RC server, so remote names aren't shown."
           content:
@@ -11742,7 +11772,7 @@ paths:
         | `/[data:]/` | HTML listing of the remote root (path ends with `/`) |
         | `/[data:]/photos/` | HTML listing of a folder |
         | `/[data:]/hello.txt` | The file itself, with correct `Content-Type` and `Last-Modified` |
-        | `/[minio:playground]/big.iso` | Range requests work (`Range: bytes=0-1023` → **206**), so video seeking and resumed downloads are fine |
+        | `/[s3:playground]/big.iso` | Range requests work (`Range: bytes=0-1023` → **206**), so video seeking and resumed downloads are fine |
         | `/[secret:]/hello.txt` | Decrypted on the fly through a crypt remote |
 
         **Security rules:**
@@ -11763,7 +11793,7 @@ paths:
         - name: remote
           in: path
           required: true
-          description: Remote name with optional root, e.g. `data:` or `minio:playground`.
+          description: Remote name with optional root, e.g. `data:` or `s3:playground`.
           schema:
             type: string
           example: "data:"
