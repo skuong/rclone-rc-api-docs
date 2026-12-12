@@ -1,443 +1,1448 @@
 openapi: 3.1.0
 info:
   title: Rclone RC API
-  version: "1.40"
-  description: >-
-    The Rclone RC (Remote Control) API lets you control rclone over HTTP.
-    You can manage cloud remotes, copy/sync files, mount filesystems, and
-    monitor transfers — all from your own code, scripts, or tools.
+  version: "v1.76"
+  summary: Friendly, complete reference for the rclone Remote Control (RC) API.
+  description: |
+    The **rclone RC (Remote Control) API** lets you drive [rclone](https://rclone.org)
+    over HTTP. Anything you can do on the rclone command line (list files, copy,
+    sync, mount, serve, change settings) you can also do from your own code,
+    scripts, dashboards or this page.
 
+    This reference documents **every RC endpoint in rclone v1.76** (97 commands)
+    plus the HTTP-only extras (`/metrics`, `/debug/pprof`, `--rc-serve`). Every
+    endpoint has a plain-language explanation, every request parameter, ready-to-run
+    request examples and the responses you can get back, each explained.
+    Request and response examples were captured from a real rclone v1.76.1 server.
+
+    > **New here?** Read *Quick start*, then open **RC → Echo parameters** in the
+    > sidebar and press **Test Request**. When that works, the whole API is open to you.
+
+    ---
 
     ## What can you do with it?
 
-
-    - **Manage remotes** — create, update, delete cloud storage configs
-    (Google Drive, S3, SFTP, etc.)
-
-    - **Transfer files** — copy, move, sync, or delete files between any
-    two remotes (or local disk)
-
-    - **Mount remotes** — mount cloud storage as a local drive
-
-    - **Monitor progress** — track transfer speeds, check job status, view
-    errors
-
-    - **Run any rclone command** — execute CLI commands programmatically
-    via `core/command`
-
+    | You want to… | Look at |
+    |---|---|
+    | Check the server is alive, see which commands exist | **RC** |
+    | Browse, upload, download, delete or check files | **Operations** |
+    | Copy / move / mirror whole folders, two-way sync | **Sync** |
+    | Run long tasks in the background and watch progress | **Job**, **Core → stats** |
+    | Create, edit and delete remotes (S3, Drive, SFTP…) | **Config** |
+    | Change rclone settings at runtime (transfers, filters, log level) | **Options** |
+    | Mount a remote as a local disk / serve it over HTTP, WebDAV, S3, SFTP… | **Mount**, **Serve**, **VFS** |
+    | Limit bandwidth, read memory stats, stop rclone | **Core** |
+    | Prometheus metrics, Go profiling, download files over plain HTTP | **HTTP endpoints**, **Debug** |
 
     ---
 
+    ## Quick start
 
-    ## Quick Start
+    ### Option A: rclone on your machine
 
-
-    ### 1. Start the rclone RC server
-
+    [Install rclone](https://rclone.org/install/), then start the RC server:
 
     ```bash
+    # Simplest possible setup for local learning (no password)
+    rclone rcd --rc-no-auth --rc-allow-origin='http://localhost:5173'
 
-    rclone rcd --rc-no-auth
-
+    # Same, but with a username and password (recommended)
+    rclone rcd --rc-user=admin --rc-pass=rcadminpass --rc-allow-origin='http://localhost:5173'
     ```
 
+    `rclone rcd` listens on `http://localhost:5572`. The `--rc-allow-origin` flag lets
+    this docs page (running on `http://localhost:5173`) send requests to rclone from your
+    browser. Using the hosted docs instead? Use
+    `--rc-allow-origin='https://rclone-rc.api.mexhov.com'`.
 
-    This starts rclone listening on `http://localhost:5572`. The `--rc-no-auth`
-    flag disables authentication (fine for local development, but **never use
-    this in production**).
-
-
-    ### 2. Test the connection
-
+    Test it:
 
     ```bash
-
-    curl -X POST http://localhost:5572/rc/noop -d '{"hello":"world"}'
-
+    curl -X POST http://localhost:5572/rc/noop \
+      -H "Content-Type: application/json" \
+      -d '{"hello":"world"}'
+    # → {"hello": "world"}
     ```
 
-
-    You should get back: `{"hello":"world"}`. If you see this, the server
-    is running.
-
-
-    ### 3. Try a real command
-
+    Then try a real command, listing a local folder:
 
     ```bash
-
-    # List files in a local directory
-
     curl -X POST http://localhost:5572/operations/list \
       -H "Content-Type: application/json" \
       -d '{"fs":"/tmp", "remote":""}'
-
     ```
 
+    > ⚠️ **Always send `Content-Type: application/json`** with a JSON body. Without it
+    > `curl -d '{"hello":"world"}'` is sent as a *form*, and rclone answers
+    > `{"{\"hello\":\"world\"}": ""}`. See *Sending requests* below.
 
-    ### Common startup options
+    ### Option B: the Docker playground (recommended for exploring)
 
+    The repository ships a ready-made playground with sample files and five
+    pre-configured remotes, so every example on this page works as-is:
 
     ```bash
-
-    # If you want to test requests from live docs on api.mexhov.com
-
-    rclone rcd --rc-no-auth --rc-allow-origin='https://rclone-rc.api.mexhov.com'
-
-
-    # Allow cross-origin requests (for browser-based apps)
-
-    rclone rcd --rc-no-auth --rc-allow-origin='http://localhost:5173'
-
-
-    # With authentication (recommended for anything non-local)
-
-    rclone rcd --rc-user=admin --rc-pass=secret
-
-
-    # On a custom port
-
-    rclone rcd --rc-addr=:8080 --rc-no-auth
-
-
-    # With the web GUI
-
-    rclone rcd --rc-web-gui --rc-no-auth
-
-
-
+    git clone https://github.com/skuong/rclone-rc-api-docs.git
+    cd rclone-rc-api-docs/examples
+    docker compose -f playground.docker-compose.yaml --env-file .env.example up
     ```
 
+    | Remote | What it is | Try |
+    |---|---|---|
+    | `data:` | Local folder `/data`, pre-filled with sample files | `{"fs":"data:","remote":""}` |
+    | `mem:` | In-memory storage, empty, lost on restart | a scratch destination for copies |
+    | `minio:` | S3-compatible object storage ([MinIO](https://min.io), console on http://localhost:9001) | bucket `minio:playground` |
+    | `webdav:` | A WebDAV server (powered by `rclone serve webdav`) | `{"fs":"webdav:","remote":""}` |
+    | `secret:` | Encrypted ([crypt](https://rclone.org/crypt/)) remote stored in `data:encrypted` | files are encrypted on disk |
+
+    The playground RC server needs a login: **user `admin`, password `rcadminpass`**
+    (from `.env.example`). Enter them in the **Authentication** box of this page.
+    Ports `8081-8085` are published too, so servers you start with **Serve → serve/start**
+    are reachable from your machine.
+
+    See [`examples/README.md`](https://github.com/skuong/rclone-rc-api-docs/tree/main/examples)
+    for the smaller single-purpose setups (local files, MinIO/S3, WebDAV).
 
     ---
-
 
     ## Authentication
 
+    The RC server has three modes:
 
-    Rclone protects endpoints that access remotes (file operations, config
-    changes, etc.) behind authentication by default. Endpoints marked with
-    a lock icon in this documentation require auth when it is enabled.
+    | How you start it | What happens |
+    |---|---|
+    | `rclone rcd --rc-user=U --rc-pass=P` (or `--rc-htpasswd=file`) | Every request must send HTTP Basic auth. Wrong or missing login → **401 Unauthorized**. |
+    | `rclone rcd --rc-no-auth` | No login needed for anything. Only for local learning. |
+    | `rclone rcd` (no auth flags) | Only the *public* endpoints work. All others return **403** `authentication must be set up on the rc server to use "…" or the --rc-no-auth flag must be in use`. |
 
+    **Public endpoints** (they never touch your remotes, so they work without any
+    auth set up): `rc/noop`, `rc/error`, `rc/list`, `core/version`, `core/stats`,
+    `core/transferred`, `core/group-list`, `core/du`, `vfs/list`, `vfs/stats`,
+    `vfs/queue`, `cache/stats`. All other endpoints show a 🔒 lock in this reference.
 
-    **Options:**
-
-
-    | Flag | What it does |
-
-    |------|-------------|
-
-    | `--rc-user` / `--rc-pass` | Set a username and password (HTTP Basic
-    Auth) |
-
-    | `--rc-htpasswd` | Use an htpasswd file for multiple users |
-
-    | `--rc-no-auth` | Turn off auth entirely (local dev only!) |
-
-
-    When auth is enabled, pass credentials via HTTP Basic Auth:
-
+    Sending credentials:
 
     ```bash
-
-    curl -u admin:secret -X POST http://localhost:5572/config/listremotes
-
+    curl -u admin:rcadminpass -X POST http://localhost:5572/config/listremotes
+    # same thing with an explicit header:
+    curl -H "Authorization: Basic $(printf 'admin:rcadminpass' | base64)" \
+      -X POST http://localhost:5572/config/listremotes
     ```
 
-
-    Without valid credentials, protected endpoints return **403 Forbidden**.
-
+    > 🔐 **Security: RC access = shell access.** Anyone who can call the API can read
+    > and write any file rclone can reach, read your cloud credentials
+    > (`config/dump`), run commands (`core/command`) and stop rclone. Keep the
+    > default `localhost` bind, prefer a password even locally, never use
+    > `--rc-no-auth` on a network address, and add TLS (`--rc-cert`/`--rc-key`) when the
+    > port is reachable by others.
 
     ---
 
+    ## Sending requests
 
-    ## How to send requests
+    Every command is a **POST** to `http://HOST:5572/<command>`, for example
+    `POST /operations/list`. Parameters can be sent three ways:
 
-
-    Every endpoint uses **POST**. You can send parameters three ways:
-
-
-    **JSON body (recommended):**
+    **1. JSON body (recommended, needed for nested objects/arrays):**
 
     ```bash
-
     curl -X POST http://localhost:5572/operations/list \
       -H "Content-Type: application/json" \
-      -d '{"fs":"/tmp", "remote":"", "opt":{"showHash":true}}'
-
+      -d '{"fs":"data:", "remote":"", "opt":{"showHash":true}}'
     ```
 
-
-    **URL query parameters:**
+    **2. URL query string (handy for quick tests, values arrive as strings):**
 
     ```bash
-
-    curl -X POST 'http://localhost:5572/rc/noop?param1=one&param2=two'
-
+    curl -X POST 'http://localhost:5572/rc/noop?potato=1&sausage=2'
+    # → {"potato": "1", "sausage": "2"}
     ```
 
-
-    **Form data:**
+    **3. Form data (`application/x-www-form-urlencoded`):**
 
     ```bash
-
-    curl -X POST http://localhost:5572/rc/noop -d param1=one -d param2=two
-
+    curl -X POST http://localhost:5572/rc/noop --data potato=1 --data sausage=2
     ```
 
+    You can mix query parameters with a JSON or form body. **The body wins** when the
+    same key appears in both. Nested values such as `opt` can be sent in a query or
+    form as a JSON string: `opt={"showHash":true}`.
 
-    If you mix methods, JSON body wins, then form data, then query params.
+    **Windows paths:** prefer forward slashes (`C:/Users/me/Documents`). In JSON every
+    backslash must be doubled: `"C:\\Users\\me"`.
 
+    **The `rclone rc` command** is a ready-made client for this API:
+
+    ```bash
+    rclone rc --url http://localhost:5572 --user admin --pass rcadminpass \
+      operations/list fs=data: remote= opt='{"showHash":true}'
+    rclone rc --json '{"fs":"data:","remote":""}' operations/list
+    rclone rc --loopback operations/fsinfo fs=/tmp   # runs locally, no server needed
+    ```
 
     ---
 
+    ## Specifying remotes (`fs`, `srcFs`, `dstFs`)
 
-    ## Specifying remotes
+    Most endpoints take an `fs` (or `srcFs` / `dstFs`) that says **which storage** to use,
+    and often a `remote` that says **which path inside it**.
 
+    | Value | Meaning |
+    |---|---|
+    | `"data:"` | Root of the remote named `data` in the config file |
+    | `"minio:playground/photos"` | Bucket `playground`, folder `photos` on remote `minio` |
+    | `"/tmp"` or `"C:/Users"` | A local path (no remote needed) |
+    | `":memory:"` | An on-the-fly remote of type `memory` (no config entry) |
+    | `":s3,provider=Minio,endpoint='http://minio:9000':bucket"` | On-the-fly remote with options ([connection string](https://rclone.org/docs/#connection-strings)) |
 
-    The `fs`, `srcFs`, and `dstFs` parameters identify which storage to
-    operate on. You can pass them as:
-
-
-    - **A remote path string:** `"drive:documents"`, `"s3:my-bucket/prefix"`,
-    `"/local/path"`
-
-    - **A JSON config object** (for on-the-fly remote configuration):
-
+    You can also pass a **JSON object** to configure a remote on the fly. Special keys:
+    `type` (backend type → `:type:`), `_name` (use the configured remote `name:`) and
+    `_root` (path inside it).
 
     ```json
-
-    {"type": "s3", "provider": "AWS", "region": "us-east-1", "_root":
-    "/my-bucket"}
-
+    {"fs": {"_name": "data", "_root": "photos"}, "remote": ""}
+    {"fs": {"type": "local", "_root": "/tmp"}, "remote": ""}
+    {"fs": {"type": "sftp", "host": "example.com", "user": "me", "_root": "/home/me"}, "remote": ""}
     ```
 
-
-    Special keys in JSON config: `type` (backend type), `_name` (named
-    remote), `_root` (root path).
-
+    `fs: "data:", remote: "photos/cat.txt"` and `fs: "data:photos", remote: "cat.txt"` point
+    at the same file. Use whichever reads better.
 
     ---
 
+    ## Running long operations in the background (async jobs)
 
-    ## Running long operations in the background
-
-
-    File transfers and syncs can take a long time. Add `"_async": true` to
-    run them in the background:
-
+    Every RC call runs as a **job**. Normally the HTTP request waits until the job
+    finishes. For long work (`sync/*`, `operations/purge`, big copies) that risks HTTP
+    timeouts, so ask for it to run **in the background**:
 
     ```bash
+    # 1. start
+    curl -X POST http://localhost:5572/sync/copy -H "Content-Type: application/json" \
+      -d '{"srcFs":"data:", "dstFs":"mem:backup", "_async":true, "_group":"nightly"}'
+    # → {"jobid": 7, "executeId": "deb3c96e-331e-4e22-9770-8c4556078aa8"}
 
-    # Start a copy in the background
+    # 2. watch progress (bytes, speed, ETA)
+    curl -X POST http://localhost:5572/core/stats -H "Content-Type: application/json" \
+      -d '{"group":"nightly"}'
 
-    curl -X POST http://localhost:5572/sync/copy \
-      -H "Content-Type: application/json" \
-      -d '{"srcFs":"drive:docs", "dstFs":"/backup/docs", "_async":true}'
-
-    # Response: {"jobid": 1, "executeId": "abc-123"}
-
-
-    # Check progress
-
-    curl -X POST http://localhost:5572/job/status \
-      -H "Content-Type: application/json" \
-      -d '{"jobid": 1}'
-
+    # 3. get the result
+    curl -X POST http://localhost:5572/job/status -H "Content-Type: application/json" \
+      -d '{"jobid":7}'
+    # → {"finished": true, "success": true, "output": {...}, ...}
     ```
 
+    Instead of `"_async": true` you can send the header **`Prefer: respond-async`**. The
+    response is then **`202 Accepted`** (instead of 200) with a `Preference-Applied:
+    respond-async` header, so clients can tell "started" from "finished" by status code.
 
-    Use `job/list` to see all jobs, and `job/stop` to cancel one.
-
-
-    ---
-
-
-    ## Special parameters
-
-
-    These underscore-prefixed parameters work on every endpoint:
-
-
-    | Parameter | Type | Description |
-
-    |-----------|------|-------------|
-
-    | `_async` | boolean | Run in the background. Returns `jobid` immediately
-    instead of waiting. |
-
-    | `_group` | string | Group this call's stats under a custom name (default:
-    `job/{id}`). |
-
-    | `_config` | object | Override global rclone flags for this call only
-    (e.g. `{"CheckSum": true}`). |
-
-    | `_filter` | object | Apply file filters for this call only (e.g.
-    `{"MaxSize": "100M", "IncludeRule": ["*.jpg"]}`). |
-
+    Finished jobs are kept for **60 seconds** (`--rc-job-expire-duration`) and then
+    forgotten (`job/status` returns `job not found`). `jobid` restarts at 1 when rclone
+    restarts. `executeId` changes on every restart, so the pair is unique.
 
     ---
 
+    ## Special parameters (work on every endpoint)
 
-    ## Error handling
+    | Parameter | Type | What it does |
+    |---|---|---|
+    | `_async` | boolean | Run in the background and return `{jobid, executeId}` immediately. |
+    | `_group` | string | Put this call's transfer stats in a named group (default `job/<id>`). Read them with `core/stats` / `core/transferred` / stop them with `job/stopgroup`. |
+    | `_config` | object | Override global options **for this call only**, e.g. `{"DryRun": true, "Transfers": 8, "CheckSum": true}`. Keys are as shown by `options/get` → `main`. |
+    | `_filter` | object | Apply filters for this call only, e.g. `{"IncludeRule": ["*.jpg"], "MaxSize": "100M", "MaxAge": "7d"}`. Keys as in `options/get` → `filter`. |
 
+    **Flat style:** you can also write those options at the top level using the CLI flag
+    name with `-` → `_`: `"dry_run": true`, `"transfers": 8`, `"include": ["*.jpg"]`,
+    `"max_size": "100M"`. If both are given, `_config` / `_filter` win.
+    Call `options/local` with the same parameters to see what rclone understood.
 
-    When something goes wrong, the API returns a non-2xx HTTP status code
-    with a JSON error body:
+    On a server started with **no auth flags at all** (neither a password nor
+    `--rc-no-auth`), `_config` and `_filter` are ignored and request bodies are limited
+    to 64 KiB.
 
+    ---
+
+    ## Responses and errors
+
+    Successful calls return **200** with a JSON object (sometimes empty: `{}` means
+    "done, nothing to report"). Failed calls return an error status with this body:
 
     ```json
-
     {
-      "error": "Didn't find key \"fs\" in input",
-      "input": {},
-      "status": 400,
-      "path": "operations/list"
+      "error": "Didn't find key \"remote\" in input",
+      "input": {"fs": "data:"},
+      "path": "operations/list",
+      "status": 400
     }
-
     ```
 
+    | Status | Meaning | Typical causes |
+    |---|---|---|
+    | **200** | Success | |
+    | **202** | Accepted, job started in the background | `Prefer: respond-async` header |
+    | **400** | Bad request | Missing required parameter, wrong type (`expecting string value for key "remote"`), invalid JSON |
+    | **401** | Unauthorized (plain-text body `401 Unauthorized`) | Wrong/missing username or password |
+    | **403** | Forbidden | Endpoint needs auth but none is set up; cross-origin browser request refused; `Host` header not allowed |
+    | **404** | Not found | Unknown command (`couldn't find method`), file or directory doesn't exist |
+    | **405** | Method not allowed | Used PUT/DELETE etc. instead of POST |
+    | **413** | Request body too large | Over 64 KiB on a server started with no auth flags at all |
+    | **500** | Error | Anything else: unknown remote, backend error, feature not supported by this remote… |
 
-    **Common error codes:**
-
-
-    | Code | Meaning | Common causes |
-
-    |------|---------|---------------|
-
-    | 400 | Bad Request | Missing required parameter, malformed JSON |
-
-    | 403 | Forbidden | Auth is enabled but credentials are missing or
-    wrong |
-
-    | 404 | Not Found | The endpoint doesn't exist |
-
-    | 500 | Internal Error | Invalid remote name, backend error, resource
-    not found |
-
+    Tip: `curl` doesn't fail on HTTP errors unless you pass `-f` / `--fail-with-body`.
 
     ---
-
 
     ## Data types
 
+    - **Duration**: returned as integer *nanoseconds* (`60000000000` = 1 minute). You can
+      set it as a number or a string like `"5s"`, `"1h30m"`, `"7d"`, or `"off"`.
+    - **Size**: returned as integer bytes. Set as a number or with a suffix: `"100M"`,
+      `"1.5G"` (binary units: `1M` = 1 MiB). `-1` means "no limit".
+    - **Enums** (`LogLevel`, `CacheMode`, `CutoffMode`…): returned as integers, can be set
+      as strings: `"DEBUG"`, `"full"`, `"HARD"`.
+    - **Bandwidth** (`BwLimit`): strings like `"10M"` or `"10M:1M"` (upload:download).
+    - **Times**: RFC 3339 strings, e.g. `"2026-12-12T17:27:12.418569673Z"`.
 
-    Some values have flexible types:
+    ---
 
+    ## Using the API from a browser (CORS)
 
-    - **Duration** — returned as nanoseconds (integer), but you can set
-    them as strings like `"5s"`, `"1h30m"`
+    Browsers block calls to another origin unless the server allows it. Start rclone with
+    `--rc-allow-origin=<origin of your page>`, e.g. `http://localhost:5173`. Then:
 
-    - **Size** — returned as bytes (integer), but you can set them as strings
-    like `"100M"`, `"1G"`
+    - preflight `OPTIONS` requests are answered without auth;
+    - `POST` requests a browser marks as cross-site from any *other* origin are refused
+      with **403** `refusing request: cross-origin request detected…`;
+    - on a server **without auth**, requests to a loopback address whose `Host` header isn't
+      `localhost` or an IP get **403** `Host header not allowed - see --rc-allow-host`
+      (protection against DNS rebinding).
 
-    - **Enums** — returned as integers, but you can set them as strings
-    (e.g. `"full"` for VFS cache mode instead of `3`)
+    Non-browser clients (`curl`, scripts, `rclone rc`) aren't affected.
   contact:
-    name: Rclone Community
-    url: https://rclone.org
+    name: rclone-rc-api-docs on GitHub
+    url: https://github.com/skuong/rclone-rc-api-docs
   license:
     name: MIT
     url: https://github.com/rclone/rclone/blob/master/COPYING
 externalDocs:
-  description: Official Rclone RC Documentation
+  description: Official rclone RC documentation
   url: https://rclone.org/rc/
 servers:
   - url: http://localhost:5572
-    description: Default local rclone RC server
+    description: Local rclone RC server or the Docker playground (default port)
   - url: http://localhost:{port}
-    description: Custom port
+    description: Local server on a custom port (--rc-addr=:PORT)
     variables:
       port:
         default: "5572"
-  - url: https://{host}:{port}
-    description: Custom domain and port
+  - url: "{scheme}://{host}:{port}"
+    description: Any host (remember TLS and authentication!)
     variables:
+      scheme:
+        enum:
+          - http
+          - https
+        default: https
       host:
         default: example.com
       port:
         default: "5572"
+security:
+  - basicAuth: []
+  - {}
 tags:
   - name: RC
-    description: >-
-      Utility endpoints for testing connectivity and discovering available commands.
-      Use these to verify your rclone RC server is reachable, test authentication,
-      and list all registered RC commands.
-  - name: Core
-    description: >-
-      Core system operations for monitoring and controlling the rclone process itself.
-      Includes version info, memory stats, bandwidth limits, transfer statistics,
-      process control, and garbage collection.
-  - name: Config
-    description: >-
-      Manage rclone remote configurations programmatically. Create, read, update, and
-      delete remotes, list available storage providers, and manage config file paths
-      and encryption.
+    x-displayName: RC (start here)
+    description: |
+      Small utility endpoints for **testing your setup**: echo parameters back
+      (`rc/noop`), test authentication (`rc/noopauth`), list every available
+      command (`rc/list`) and simulate errors so you can test your error handling.
+
+      Start here: if `rc/noop` works, your URL, port, CORS and request format are right.
+      If `rc/noopauth` works, your credentials are right too.
   - name: Operations
-    description: >-
-      File and directory operations on remotes. List, copy, move, delete, create
-      directories, stat files, upload, calculate hashes, check integrity, and more.
-      These are the primary endpoints for interacting with files on your remotes.
+    description: |
+      **Work with individual files and folders** on any remote: list, stat, read,
+      upload, copy/move single files, make and remove folders, delete, compute
+      hashes, compare two locations, get public links and more.
+
+      Most take `fs` (the remote, e.g. `data:`) and `remote` (the path inside it).
+      For whole-folder transfers use **Sync** instead.
   - name: Sync
-    description: >-
-      Synchronization operations for copying, moving, and syncing files between remotes.
-      Includes one-way sync, bidirectional sync (bisync), and bulk move operations.
-      These are typically long-running and best used with _async=true.
-  - name: Mount
-    description: >-
-      Mount and unmount remote filesystems to local directories via FUSE. Once mounted,
-      remote files appear as local files and can be accessed by any application.
-      Requires FUSE support on the host system.
-  - name: VFS
-    description: >-
-      Virtual File System (VFS) operations for managing the caching layer used by
-      mounts and serves. Refresh directory caches, manage the upload queue, configure
-      poll intervals, and view VFS statistics.
+    description: |
+      **Transfer whole folders** between any two remotes.
+
+      | Endpoint | Source after | Destination after | Deletes on destination? |
+      |---|---|---|---|
+      | `sync/copy` | unchanged | gets new/changed files | never |
+      | `sync/sync` | unchanged | becomes an exact mirror of source | **yes**, files not in source |
+      | `sync/move` | files removed | gets the files | never |
+      | `sync/bisync` | gets changes from destination | gets changes from source | propagates deletes both ways |
+
+      Unchanged files (same size and modification time, or same checksum with
+      `checksum: true`) are skipped. These calls can take a long time, so use
+      `_async: true` and follow progress with **Job** and `core/stats`.
+      Preview first with `"dry_run": true`.
   - name: Job
-    description: >-
-      Manage asynchronous jobs created by passing _async=true to other endpoints.
-      List running and finished jobs, check job status and progress, stop jobs,
-      and execute batch commands.
-  - name: Serve
-    description: >-
-      Start and stop file servers that expose remotes over various protocols including
-      HTTP, WebDAV, FTP, SFTP, NFS, DLNA, and S3. Useful for sharing files or
-      integrating with other tools that speak these protocols.
+    description: |
+      **Background jobs.** Any call made with `_async: true` (or the
+      `Prefer: respond-async` header) returns a `jobid` immediately. Use these
+      endpoints to check status, list jobs, stop them, or run many commands at once
+      (`job/batch`).
+
+      Finished jobs are remembered for 60 seconds (`--rc-job-expire-duration`).
+  - name: Config
+    description: |
+      **Manage remotes** in the rclone config file: create, read, update, delete,
+      list remotes, show supported storage providers and their options, handle
+      encrypted config files and OAuth logins.
+
+      Changes are written to the config file immediately and survive restarts.
+      ⚠️ `config/get` and `config/dump` return secrets (passwords, tokens, keys).
   - name: Options
-    description: >-
-      Read and modify global rclone options at runtime without restarting the process.
-      Useful for changing filters, transfer settings, or other configuration on the fly.
-  - name: Cache
-    description: >-
-      Operations for the cache backend (cache remote type). Expire cached entries,
-      pre-fetch file chunks, and view cache statistics. Only relevant if you are
-      using a cache remote.
+    description: |
+      **Read and change rclone's global settings at runtime**, without restarting:
+      number of transfers, log level, filters, VFS defaults and more.
+
+      Options are organised in **blocks** (`main`, `filter`, `vfs`, `mount`, `http`…).
+      Changes made with `options/set` affect every later call but are **not saved**:
+      they are lost when rclone restarts. To change options for one call only, use
+      `_config` / `_filter` instead.
+  - name: Core
+    description: |
+      **The rclone process itself**: version, PID, memory, garbage collection,
+      bandwidth limits, transfer statistics, local disks, running any rclone CLI
+      command, obscuring passwords and quitting.
+
+      `core/stats` is the endpoint to poll for live progress of transfers.
+  - name: Mount
+    description: |
+      **Mount a remote as a local folder/drive** via FUSE (Linux/macOS/FreeBSD) or
+      WinFsp (Windows). Once mounted, any program can read and write the remote's files.
+
+      Requires FUSE on the machine running rclone (`fusermount3` on Linux, macFUSE on
+      macOS, WinFsp on Windows). In Docker it needs `--device /dev/fuse --cap-add
+      SYS_ADMIN`. Without it, `mount/mount` returns a 500 explaining what is missing.
+  - name: Serve
+    description: |
+      **Share a remote over a network protocol** from inside the running rclone:
+      HTTP, WebDAV, FTP, SFTP, NFS, DLNA, S3 or restic. Start as many servers as you
+      like, list them and stop them, all without restarting rclone.
+
+      In the Docker playground, ports 8081-8085 are published for this.
+  - name: VFS
+    description: |
+      **The Virtual File System layer** used by mounts and servers. It caches
+      directory listings and (optionally) file data. Use these endpoints to refresh
+      or forget cached listings, inspect the upload queue and cache, and tune the
+      poll interval.
+
+      A VFS exists only while a mount or server is running. Get their names with
+      `vfs/list`. When exactly one VFS is active the `fs` parameter can be omitted.
   - name: Backend
-    description: >-
-      Execute backend-specific commands that are unique to a particular remote type.
-      For example, Google Drive has commands for recovering files from trash, while
-      S3 has commands for managing object versions.
+    description: |
+      **Backend-specific commands** that exist only for certain storage types,
+      for example S3 `restore`/`cleanup-hidden`, Google Drive `shortcut`/`untrash`, or
+      crypt `encode`/`decode`. Discover them with `rclone backend help <type>` or the
+      `CommandHelp` field of `config/providers`.
+  - name: Cache
+    description: |
+      Endpoints of the legacy **cache** backend (a remote with `type = cache`).
+
+      ⚠️ They are **only registered after a cache remote has been used** in this rclone
+      process. Otherwise they return 404 `couldn't find method`. The cache backend is
+      deprecated upstream; for new setups use the VFS cache (`--vfs-cache-mode`) instead.
   - name: FsCache
-    description: >-
-      Manage the internal filesystem object cache that rclone uses to avoid
-      re-creating filesystem objects. Clear the cache or check how many entries
-      it holds.
-  - name: Plugins
-    description: >-
-      Manage web GUI plugins for the rclone dashboard. Add, remove, and list plugins
-      that extend the rclone web interface with custom functionality.
+    description: |
+      rclone keeps recently used remote objects ("Fs") in an in-memory cache so
+      repeated RC calls are fast. Use these endpoints to see how many are cached or
+      to clear them, e.g. after changing a remote's configuration.
   - name: Debug
-    description: >-
-      Advanced debugging and profiling endpoints for tuning Go runtime behavior.
-      Set memory limits, GC percentages, and profiling rates. Intended for
-      developers and advanced troubleshooting.
+    description: |
+      **Go runtime tuning and profiling** for advanced troubleshooting: GC target,
+      soft memory limit and profiling rates. Pair them with the `/debug/pprof/*`
+      endpoints (see **HTTP endpoints**).
+  - name: HTTP endpoints
+    description: |
+      Plain **GET** endpoints served on the RC port in addition to the POST commands:
+      Prometheus metrics (`--rc-enable-metrics`), Go profiling (`/debug/pprof/`), and
+      direct file download/browsing of remotes (`--rc-serve`).
+  - name: Plugins (removed)
+    description: |
+      ⚠️ **Removed.** The `pluginsctl/*` endpoints belonged to the old bundled web GUI.
+      In rclone **v1.76** the web GUI was replaced by the `rclone gui` command and these
+      endpoints no longer exist (they return 404 `couldn't find method`). They are kept
+      here only for people running older rclone versions.
+x-tagGroups:
+  - name: Getting started
+    tags:
+      - RC
+  - name: Files & transfers
+    tags:
+      - Operations
+      - Sync
+      - Job
+  - name: Remotes & settings
+    tags:
+      - Config
+      - Options
+  - name: Monitoring & process
+    tags:
+      - Core
+      - Debug
+  - name: Mount & serve
+    tags:
+      - Mount
+      - Serve
+      - VFS
+  - name: Specialised
+    tags:
+      - Backend
+      - Cache
+      - FsCache
+      - HTTP endpoints
+      - Plugins (removed)
 components:
   securitySchemes:
     basicAuth:
       type: http
       scheme: basic
-      description: HTTP Basic Authentication using --rc-user and --rc-pass credentials.
+      description: |
+        HTTP Basic authentication with the credentials rclone was started with
+        (`--rc-user` / `--rc-pass`, or a user from `--rc-htpasswd`).
+        The Docker playground uses **admin / rcadminpass**.
+        Leave empty if the server runs with `--rc-no-auth`.
+
+  responses:
+    Unauthorized:
+      description: |
+        **Wrong or missing username/password.** The server was started with
+        `--rc-user`/`--rc-pass` (or `--rc-htpasswd`) and the request had no valid
+        `Authorization: Basic …` header. Unlike other errors the body is **plain
+        text**, not JSON, and a `WWW-Authenticate: Basic realm=""` header is sent.
+      headers:
+        WWW-Authenticate:
+          description: Tells the client to use HTTP Basic auth.
+          schema:
+            type: string
+            examples:
+              - Basic realm=""
+      content:
+        text/plain:
+          schema:
+            type: string
+          examples:
+            unauthorized:
+              summary: Wrong credentials
+              value: "401 Unauthorized\n"
+    Forbidden:
+      description: |
+        **Request refused.** The most common reasons:
+
+        - **No authentication is set up on the server.** This endpoint touches
+          remotes or the config, so rclone refuses it unless it was started with
+          `--rc-user`/`--rc-pass`, `--rc-htpasswd` or `--rc-no-auth`.
+        - **Cross-origin browser request.** A web page on an origin other than the one
+          given in `--rc-allow-origin` tried to call the API.
+        - **Host header not allowed.** On a server without auth, requests to a loopback
+          address must use `localhost` or an IP as the host (see `--rc-allow-host`).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/RcError"
+          examples:
+            authNotSetUp:
+              summary: Server started without any auth flags
+              description: Restart rclone with `--rc-user`/`--rc-pass` (or `--rc-no-auth` for local testing).
+              value:
+                error: 'authentication must be set up on the rc server to use "operations/list" or the --rc-no-auth flag must be in use'
+                input: {}
+                path: operations/list
+                status: 403
+            crossOrigin:
+              summary: Browser request from a non-allowed origin
+              description: Add your page's origin with `--rc-allow-origin=https://your.page`.
+              value:
+                error: "refusing request: cross-origin request detected, and/or browser is out of date: Sec-Fetch-Site is missing, and Origin does not match Host"
+                input: {}
+                path: rc/noop
+                status: 403
+        text/plain:
+          schema:
+            type: string
+          examples:
+            hostNotAllowed:
+              summary: DNS-rebinding protection (server without auth)
+              description: Use `localhost` or `127.0.0.1` in the URL, or start rclone with `--rc-allow-host=NAME`.
+              value: "Forbidden: Host header not allowed - see --rc-allow-host\n"
+    AsyncAccepted:
+      description: |
+        **Job started in the background.** Returned instead of 200 when the request
+        carries the header `Prefer: respond-async`. The body holds the `jobid`. Poll
+        `job/status` with it to get the result. The response also carries
+        `Preference-Applied: respond-async`.
+      headers:
+        Preference-Applied:
+          description: Confirms the async preference was applied.
+          schema:
+            type: string
+            const: respond-async
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/AsyncJob"
+          examples:
+            started:
+              summary: Background job started
+              value:
+                executeId: deb3c96e-331e-4e22-9770-8c4556078aa8
+                jobid: 5
+
   schemas:
+    RcError:
+      type: object
+      description: The JSON body rclone returns for every failed call (except 401).
+      properties:
+        error:
+          type: string
+          description: Human-readable error message. This is the part to show users or log.
+          examples:
+            - directory not found
+        input:
+          type:
+            - object
+            - "null"
+          description: The parameters rclone received, echoed back to help debugging.
+          examples:
+            - fs: "data:"
+              remote: missing
+        path:
+          type: string
+          description: The command that failed.
+          examples:
+            - operations/list
+        status:
+          type: integer
+          description: The HTTP status code (same as the response status).
+          examples:
+            - 404
+      required:
+        - error
+        - input
+        - path
+        - status
+
+    AsyncJob:
+      type: object
+      description: |
+        Returned immediately by any call made with `_async: true`. Pass `jobid` to
+        `job/status` to check the result.
+      properties:
+        jobid:
+          type: integer
+          description: Job number, unique within this rclone process (restarts at 1).
+          examples:
+            - 7
+        executeId:
+          type: string
+          description: ID of this rclone process run. Changes on restart. `executeId` + `jobid` is globally unique.
+          examples:
+            - deb3c96e-331e-4e22-9770-8c4556078aa8
+      required:
+        - jobid
+        - executeId
+
+    SpecialParams:
+      type: object
+      description: |
+        Optional parameters understood by **every** RC command. See the
+        *Special parameters* section of the introduction.
+      properties:
+        _async:
+          type: boolean
+          default: false
+          description: |
+            Run in the background. The call returns `{jobid, executeId}` immediately;
+            fetch the result later with `job/status`.
+        _group:
+          type: string
+          description: |
+            Name of the stats group for this call (default `job/<jobid>`). Use it with
+            `core/stats`, `core/transferred` and `job/stopgroup`.
+          examples:
+            - nightly-backup
+        _config:
+          $ref: "#/components/schemas/ConfigOverrides"
+        _filter:
+          $ref: "#/components/schemas/FilterOptions"
+
+    ConfigOverrides:
+      type: object
+      description: |
+        Global options to override **for this call only**. Same keys as the `main`
+        block of `options/get` (e.g. `Transfers`, `CheckSum`, `DryRun`, `LogLevel`).
+        Unset keys keep their global value. Alternatively pass them flat at the top
+        level with CLI names (`"dry_run": true`, `"transfers": 8`).
+      additionalProperties: true
+      properties:
+        DryRun:
+          type: boolean
+          description: Do a trial run with no permanent changes (`--dry-run`).
+        Transfers:
+          type: integer
+          description: Number of file transfers to run in parallel (`--transfers`, default 4).
+        Checkers:
+          type: integer
+          description: Number of checkers to run in parallel (`--checkers`, default 8).
+        CheckSum:
+          type: boolean
+          description: Compare by checksum instead of modification time and size (`--checksum`).
+        SizeOnly:
+          type: boolean
+          description: Compare by size only (`--size-only`).
+        IgnoreExisting:
+          type: boolean
+          description: Skip files that already exist on the destination (`--ignore-existing`).
+        LogLevel:
+          type: string
+          enum: [DEBUG, INFO, NOTICE, ERROR]
+          description: Log level for this call only.
+        BwLimit:
+          type: string
+          description: Bandwidth limit, e.g. `"10M"` (`--bwlimit`).
+        MaxTransfer:
+          oneOf:
+            - type: string
+            - type: integer
+          description: Stop after transferring this much, e.g. `"1G"` (`--max-transfer`).
+        BackupDir:
+          type: string
+          description: Move overwritten/deleted files here instead of deleting them (`--backup-dir`).
+        TrackRenames:
+          type: boolean
+          description: Detect renamed files and rename instead of re-uploading (`--track-renames`).
+      examples:
+        - DryRun: true
+          Transfers: 8
+          CheckSum: true
+
+    FilterOptions:
+      type: object
+      description: |
+        Filters to apply **for this call only**. Same keys as the `filter` block of
+        `options/get`. Alternatively pass them flat with CLI names (`"include": ["*.jpg"]`,
+        `"max_age": "7d"`). See [rclone filtering](https://rclone.org/filtering/).
+      additionalProperties: true
+      properties:
+        IncludeRule:
+          type: array
+          items:
+            type: string
+          description: Only include files matching these patterns (`--include`).
+          examples:
+            - ["*.jpg", "*.png"]
+        ExcludeRule:
+          type: array
+          items:
+            type: string
+          description: Exclude files matching these patterns (`--exclude`).
+          examples:
+            - ["*.tmp", ".git/**"]
+        FilterRule:
+          type: array
+          items:
+            type: string
+          description: Ordered `+ pattern` / `- pattern` rules (`--filter`).
+          examples:
+            - ["+ *.md", "- *"]
+        FilesFrom:
+          type: array
+          items:
+            type: string
+          description: Read the list of files to transfer from these local files (`--files-from`).
+        MinSize:
+          oneOf:
+            - type: string
+            - type: integer
+          description: Only files bigger than this, e.g. `"10M"` (`--min-size`).
+        MaxSize:
+          oneOf:
+            - type: string
+            - type: integer
+          description: Only files smaller than this, e.g. `"100M"` (`--max-size`).
+        MinAge:
+          oneOf:
+            - type: string
+            - type: integer
+          description: Only files older than this, e.g. `"30d"` (`--min-age`).
+        MaxAge:
+          oneOf:
+            - type: string
+            - type: integer
+          description: Only files newer than this, e.g. `"24h"` (`--max-age`).
+        IgnoreCase:
+          type: boolean
+          description: Make patterns case-insensitive (`--ignore-case`).
+        DeleteExcluded:
+          type: boolean
+          description: With `sync/sync`, also delete excluded files on the destination (`--delete-excluded`).
+      examples:
+        - IncludeRule: ["*.md"]
+          MaxSize: 1M
+
+    Fs:
+      description: |
+        **Which storage to use.** Usually a string such as `"data:"`,
+        `"minio:playground/photos"`, `"/tmp"` or `":memory:"`. Can also be a JSON
+        object that configures a remote on the fly
+        (`{"type":"local","_root":"/tmp"}` or `{"_name":"data","_root":"photos"}`).
+      oneOf:
+        - type: string
+          examples:
+            - "data:"
+        - type: object
+          additionalProperties:
+            type: string
+          properties:
+            type:
+              type: string
+              description: Backend type for an on-the-fly remote (`local`, `s3`, `sftp`…).
+            _name:
+              type: string
+              description: Name of a remote from the config file.
+            _root:
+              type: string
+              description: Path inside the remote.
+      examples:
+        - "data:"
+        - "minio:playground"
+        - "/tmp"
+        - type: local
+          _root: /tmp
+
+    ListOptions:
+      type: object
+      description: Options controlling what is listed and which fields are returned.
+      properties:
+        recurse:
+          type: boolean
+          default: false
+          description: List all sub-folders too (like `rclone lsjson -R`).
+        noModTime:
+          type: boolean
+          default: false
+          description: Don't read modification times (`ModTime` becomes `""`). Faster on some remotes.
+        noMimeType:
+          type: boolean
+          default: false
+          description: Don't return `MimeType`. Faster on some remotes.
+        showHash:
+          type: boolean
+          default: false
+          description: Add a `Hashes` object with checksums. May be slow on local disks (hashes are computed).
+        hashTypes:
+          type: array
+          items:
+            type: string
+          description: Only compute these hash types when `showHash` is set, e.g. `["md5"]`.
+          examples:
+            - ["md5", "sha1"]
+        dirsOnly:
+          type: boolean
+          default: false
+          description: Only return directories.
+        filesOnly:
+          type: boolean
+          default: false
+          description: Only return files.
+        metadata:
+          type: boolean
+          default: false
+          description: Add a `Metadata` object (permissions, owner, times, user metadata…).
+        showEncrypted:
+          type: boolean
+          default: false
+          description: On a crypt remote, add the encrypted name as `EncryptedPath`/`Encrypted`.
+        showOrigIDs:
+          type: boolean
+          default: false
+          description: Add the backend's internal object ID as `OrigID` (when known).
+
+    ListItem:
+      type: object
+      description: One file or directory, in the same format as `rclone lsjson`.
+      properties:
+        Path:
+          type: string
+          description: Path relative to `fs` (includes `remote`).
+          examples:
+            - photos/cat.jpg
+        Name:
+          type: string
+          description: File or directory name only.
+          examples:
+            - cat.jpg
+        Size:
+          type: integer
+          description: Size in bytes. `-1` if unknown. Directories show a backend-specific value (often `0` or `-1`).
+          examples:
+            - 2048
+        MimeType:
+          type: string
+          description: Detected MIME type. Directories are `inode/directory`. Absent with `noMimeType`.
+          examples:
+            - image/jpeg
+        ModTime:
+          type: string
+          description: Modification time (RFC 3339). Empty string with `noModTime`.
+          examples:
+            - "2026-12-12T17:27:12.422569673Z"
+        IsDir:
+          type: boolean
+          description: "`true` for directories."
+        Hashes:
+          type: object
+          description: Checksums by hash type (only with `showHash`).
+          additionalProperties:
+            type: string
+          examples:
+            - md5: 65b94bba501970ff6faa71661f1bd3d3
+        ID:
+          type: string
+          description: Backend object ID (only on backends that have IDs, e.g. Google Drive).
+        OrigID:
+          type: string
+          description: Original object ID (with `showOrigIDs`).
+        IsBucket:
+          type: boolean
+          description: "`true` if this directory is a bucket (S3, B2, GCS…)."
+        Encrypted:
+          type: string
+          description: Encrypted name (crypt remotes with `showEncrypted`).
+        EncryptedPath:
+          type: string
+          description: Encrypted path (crypt remotes with `showEncrypted`).
+        Tier:
+          type: string
+          description: Storage class/tier, when the backend reports one.
+        Metadata:
+          type: object
+          description: Object metadata (only with `metadata`). Keys depend on the backend.
+          additionalProperties:
+            type: string
+          examples:
+            - mode: "100644"
+              mtime: "2026-12-12T17:27:12.418569673Z"
+              uid: "0"
+              gid: "0"
+
+    TransferringItem:
+      type: object
+      description: A file currently being transferred.
+      properties:
+        name:
+          type: string
+          description: File path.
+        size:
+          type: integer
+          description: File size in bytes.
+        bytes:
+          type: integer
+          description: Bytes transferred so far.
+        percentage:
+          type: integer
+          description: Progress 0-100.
+        speed:
+          type: number
+          description: Average speed over the whole transfer (bytes/s).
+        speedAvg:
+          type: number
+          description: Current speed, exponentially weighted moving average (bytes/s).
+        eta:
+          type:
+            - integer
+            - "null"
+          description: Seconds remaining, `null` if unknown.
+        group:
+          type: string
+          description: Stats group of the transfer.
+        srcFs:
+          type: string
+          description: Source remote.
+        dstFs:
+          type: string
+          description: Destination remote.
+
+    TransferStats:
+      type: object
+      description: Statistics for one stats group, or summed over all groups.
+      properties:
+        bytes:
+          type: integer
+          description: Bytes transferred so far.
+        totalBytes:
+          type: integer
+          description: Total bytes expected in this group (grows as files are discovered).
+        speed:
+          type: number
+          description: Average speed in bytes per second.
+        eta:
+          type:
+            - integer
+            - "null"
+          description: Estimated seconds until done; `null` when it can't be estimated.
+        transfers:
+          type: integer
+          description: Files transferred (completed).
+        totalTransfers:
+          type: integer
+          description: Total files to transfer.
+        checks:
+          type: integer
+          description: Files checked (compared without transfer).
+        totalChecks:
+          type: integer
+          description: Total files to check.
+        deletes:
+          type: integer
+          description: Files deleted.
+        deletedDirs:
+          type: integer
+          description: Directories deleted.
+        renames:
+          type: integer
+          description: Files renamed.
+        listed:
+          type: integer
+          description: Directory entries listed.
+        updatedDirs:
+          type: integer
+          description: Directories whose modification time/metadata was updated.
+        serverSideCopies:
+          type: integer
+          description: Server-side copies performed (no data passed through rclone).
+        serverSideCopyBytes:
+          type: integer
+          description: Bytes copied server-side.
+        serverSideMoves:
+          type: integer
+          description: Server-side moves performed.
+        serverSideMoveBytes:
+          type: integer
+          description: Bytes moved server-side.
+        errors:
+          type: integer
+          description: Number of errors.
+        lastError:
+          type: string
+          description: Text of the most recent error (only present after an error).
+        fatalError:
+          type: boolean
+          description: "`true` if a fatal (non-retryable, abort-everything) error happened."
+        retryError:
+          type: boolean
+          description: "`true` if at least one retryable error happened."
+        elapsedTime:
+          type: number
+          description: Seconds since the group started.
+        transferTime:
+          type: number
+          description: Seconds spent actually transferring.
+        transferring:
+          type: array
+          description: Files in progress right now (absent when none, or with `short`).
+          items:
+            $ref: "#/components/schemas/TransferringItem"
+        checking:
+          type: array
+          description: Files being checked right now (absent when none, or with `short`).
+          items:
+            type: string
+
+    CompletedTransfer:
+      type: object
+      description: One finished (or failed) transfer.
+      properties:
+        name:
+          type: string
+          description: File path.
+        size:
+          type: integer
+          description: File size in bytes.
+        bytes:
+          type: integer
+          description: Bytes actually transferred.
+        checked:
+          type: boolean
+          description: "`true` if the file was only checked (skipped/deleted), not transferred."
+        what:
+          type: string
+          description: What happened, e.g. `transferring`, `deleting`, `checking`, `hashing`, `moving`, `renaming`.
+        error:
+          type: string
+          description: Error text, empty on success.
+        started_at:
+          type: string
+          description: Start time (RFC 3339).
+        completed_at:
+          type: string
+          description: Completion time (RFC 3339).
+        group:
+          type: string
+          description: Stats group (e.g. `job/12` or your `_group`).
+        srcFs:
+          type: string
+          description: Source remote (resolved).
+        dstFs:
+          type: string
+          description: Destination remote.
+
+    JobStatus:
+      type: object
+      description: Status of a job started with `_async`.
+      properties:
+        id:
+          type: integer
+          description: The job ID.
+        executeId:
+          type: string
+          description: ID of the rclone process run (changes on restart).
+        group:
+          type: string
+          description: Stats group the job reports into.
+        finished:
+          type: boolean
+          description: "`true` once the job has stopped (successfully or not)."
+        success:
+          type: boolean
+          description: "`true` if the job finished without error."
+        error:
+          type: string
+          description: Error message, empty string if none.
+        startTime:
+          type: string
+          description: When the job started (RFC 3339).
+        endTime:
+          type: string
+          description: When it finished (RFC 3339). Zero time `0001-01-01T00:00:00Z` while running.
+        duration:
+          type: number
+          description: Seconds the job ran (or has been running).
+        output:
+          type: object
+          description: What the command would have returned if called normally (e.g. sync reports).
+        progress:
+          type: object
+          description: Progress info provided by some long-running jobs.
+
+    ReportParams:
+      type: object
+      description: |
+        Optional **change reports** (same as `rclone check`'s report flags). Set any of
+        these to `true` and the response contains a list of file paths for that category.
+      properties:
+        combined:
+          type: boolean
+          default: false
+          description: |
+            One combined list where each line starts with a symbol:
+            `+` only in source, `-` only in destination, `*` on both but different,
+            `=` identical, `!` error while reading/hashing.
+        missingOnSrc:
+          type: boolean
+          default: false
+          description: Files only on the destination.
+        missingOnDst:
+          type: boolean
+          default: false
+          description: Files only on the source.
+        match:
+          type: boolean
+          default: false
+          description: Files identical on both sides.
+        differ:
+          type: boolean
+          default: false
+          description: Files on both sides that differ.
+        error:
+          type: boolean
+          default: false
+          description: Files that couldn't be read or hashed.
+        destAfter:
+          type: boolean
+          default: false
+          description: Every file that exists on the destination after the operation.
+
+    ReportResult:
+      type: object
+      description: The report lists you asked for. Each is only present if requested.
+      properties:
+        combined:
+          type: array
+          items:
+            type: string
+          examples:
+            - ["+ hello.txt", "= notes.md", "* photos/cat.jpg"]
+        missingOnSrc:
+          type: array
+          items:
+            type: string
+        missingOnDst:
+          type: array
+          items:
+            type: string
+        match:
+          type: array
+          items:
+            type: string
+        differ:
+          type: array
+          items:
+            type: string
+        error:
+          type: array
+          items:
+            type: string
+        destAfter:
+          type: array
+          items:
+            type: string
+
+    ConfigOpt:
+      type: object
+      description: Controls how `config/create` / `config/update` / `config/password` behave.
+      properties:
+        obscure:
+          type: boolean
+          description: Passwords you send are plain text; obscure them before saving (the default behaviour guesses).
+        noObscure:
+          type: boolean
+          description: Passwords you send are already obscured (e.g. from `core/obscure`); save them as-is.
+        noOutput:
+          type: boolean
+          description: Don't print anything to rclone's stdout.
+        nonInteractive:
+          type: boolean
+          description: |
+            Never prompt on rclone's terminal. If the backend needs more answers
+            (e.g. OAuth, choices) the response is a **question** (`State`, `Option`)
+            to answer with `continue`.
+        continue:
+          type: boolean
+          description: Continue a non-interactive config session using `state` and `result`.
+        all:
+          type: boolean
+          description: Ask all the config questions, not just the post-config ones.
+        state:
+          type: string
+          description: The `State` returned by the previous question (with `continue`).
+        result:
+          type: string
+          description: Your answer to the previous question (with `continue`).
+
+    ConfigQuestion:
+      type: object
+      description: |
+        Returned by `config/create` / `config/update` when `opt.nonInteractive` is set
+        and the backend needs more input. Answer by calling the same endpoint again with
+        `opt: {"nonInteractive": true, "continue": true, "state": <State>, "result": <answer>}`.
+        An empty object `{}` instead means configuration is complete.
+      properties:
+        State:
+          type: string
+          description: Opaque state to send back with your answer. Empty when finished.
+        Option:
+          $ref: "#/components/schemas/OptionInfo"
+        Error:
+          type: string
+          description: Error from your previous answer, if any (e.g. invalid value).
+        Result:
+          type: string
+          description: Final result text, when the backend has one.
+
+    OptionExample:
+      type: object
+      description: A predefined value that can be chosen for an option.
+      properties:
+        Value:
+          type: string
+          description: The value to set.
+        Help:
+          type: string
+          description: Help text for this value (may be empty).
+        Provider:
+          type: string
+          description: Only applies to these providers (comma list, `!` prefix = all except).
+
+    OptionInfo:
+      type: object
+      description: |
+        Describes one configuration option. Used by `options/info` (global options),
+        `config/providers` (backend options) and config questions. Enough information
+        to build a settings form.
+      properties:
+        Name:
+          type: string
+          description: Option name in snake_case. As a CLI flag `_` becomes `-` (`log_level` → `--log-level`).
+          examples:
+            - log_level
+        FieldName:
+          type: string
+          description: Name used in the RC (`options/get`/`set`). If blank use `Name`. May contain `.` for nested fields.
+          examples:
+            - LogLevel
+        Help:
+          type: string
+          description: Help text. The first line is a one-sentence summary.
+          examples:
+            - Log level DEBUG|INFO|NOTICE|ERROR
+        Groups:
+          type: string
+          description: Comma-separated groups for classification (e.g. `Logging`, `Copy`, `RC`).
+        Provider:
+          type: string
+          description: Only shown for these providers.
+        Default:
+          description: Default value (any type).
+        Value:
+          description: Value set by flags/env, or `null` if not set.
+        Examples:
+          type: array
+          description: Suggested or allowed values.
+          items:
+            $ref: "#/components/schemas/OptionExample"
+        ShortOpt:
+          type: string
+          description: Single-letter CLI flag, if any.
+        Hide:
+          type: integer
+          description: "Visibility bitmask: 0 shown everywhere, 1 hidden from CLI, 2 hidden from configurator, 3 both."
+        Required:
+          type: boolean
+          description: Value can't be empty unless there's a default.
+        IsPassword:
+          type: boolean
+          description: Value is a password (stored obscured).
+        NoPrefix:
+          type: boolean
+          description: CLI flag doesn't get the backend-name prefix.
+        Advanced:
+          type: boolean
+          description: Advanced option (hidden in basic config flows).
+        Exclusive:
+          type: boolean
+          description: Value must be one of `Examples`.
+        Sensitive:
+          type: boolean
+          description: Redacted by `rclone config redacted`.
+        DefaultStr:
+          type: string
+          description: Default rendered for display (e.g. `NOTICE`).
+        ValueStr:
+          type: string
+          description: Current value (or default) rendered as a string that can be used to set it.
+        Type:
+          type: string
+          description: Type name, e.g. `string`, `bool`, `int`, `Duration`, `SizeSuffix`, `LogLevel`, `stringArray`.
+          examples:
+            - LogLevel
+
+    MountOptions:
+      type: object
+      description: |
+        Mount options (`mountOpt`). Full list and current defaults: `options/get` with
+        `blocks: "mount"`. Can also be given flat with CLI names (`allow_other`, `volname`).
+      additionalProperties: true
+      properties:
+        AllowOther:
+          type: boolean
+          description: Allow other users (including root) to access the mount (`--allow-other`).
+        AllowNonEmpty:
+          type: boolean
+          description: Allow mounting over a non-empty directory (`--allow-non-empty`, not on Windows).
+        AllowRoot:
+          type: boolean
+          description: Allow root to access the mount (`--allow-root`).
+        DefaultPermissions:
+          type: boolean
+          description: Let the kernel enforce file permissions (`--default-permissions`).
+        ReadOnly:
+          type: boolean
+          description: Mount read-only.
+        VolumeName:
+          type: string
+          description: Volume name shown by the OS (`--volname`, macOS/Windows).
+        NetworkMode:
+          type: boolean
+          description: Mount as a network drive (`--network-mode`, Windows).
+        AttrTimeout:
+          oneOf:
+            - type: string
+            - type: integer
+          description: How long the kernel caches file attributes, e.g. `"1s"` (`--attr-timeout`).
+        WritebackCache:
+          type: boolean
+          description: Use the kernel's writeback cache (`--write-back-cache`).
+
+    VfsOptions:
+      type: object
+      description: |
+        VFS options (`vfsOpt`) for mounts and servers. Full list and defaults:
+        `options/get` with `blocks: "vfs"`. Can also be given flat with CLI names
+        (`vfs_cache_mode`, `dir_cache_time`).
+      additionalProperties: true
+      properties:
+        CacheMode:
+          oneOf:
+            - type: string
+              enum: ["off", minimal, writes, full]
+            - type: integer
+              enum: [0, 1, 2, 3]
+          description: |
+            File data caching (`--vfs-cache-mode`): `off` (0, stream only),
+            `minimal` (1), `writes` (2, recommended for most apps), `full` (3).
+        CacheMaxAge:
+          oneOf:
+            - type: string
+            - type: integer
+          description: Max age of cached files, e.g. `"1h"` (`--vfs-cache-max-age`).
+        CacheMaxSize:
+          oneOf:
+            - type: string
+            - type: integer
+          description: Max total cache size, e.g. `"10G"` (`--vfs-cache-max-size`).
+        DirCacheTime:
+          oneOf:
+            - type: string
+            - type: integer
+          description: How long directory listings are cached, e.g. `"5m"` (`--dir-cache-time`).
+        PollInterval:
+          oneOf:
+            - type: string
+            - type: integer
+          description: How often to poll the remote for changes (`--poll-interval`).
+        ReadOnly:
+          type: boolean
+          description: Make the VFS read-only (`--read-only`).
+        ReadAhead:
+          oneOf:
+            - type: string
+            - type: integer
+          description: Extra read-ahead with cache mode full (`--vfs-read-ahead`).
+        WriteBack:
+          oneOf:
+            - type: string
+            - type: integer
+          description: Delay before uploading a closed file (`--vfs-write-back`, default 5s).
+        UID:
+          type: integer
+          description: Owner user ID shown for files.
+        GID:
+          type: integer
+          description: Owner group ID shown for files.
+        Umask:
+          type: integer
+          description: Permission mask (decimal, e.g. 18 = 022).
     ErrorResponse:
       type: object
       properties:
@@ -489,15 +1494,6 @@ components:
           type: string
           examples:
             - rc/noopauth
-    AsyncResponse:
-      type: object
-      properties:
-        jobid:
-          type: integer
-          examples:
-            - 1
-        executeId:
-          type: string
     VersionInfo:
       type: object
       properties:
@@ -560,208 +1556,6 @@ components:
           type: string
           examples:
             - 1M
-    ListItem:
-      type: object
-      properties:
-        Path:
-          type: string
-          examples:
-            - documents/report.pdf
-        Name:
-          type: string
-          examples:
-            - report.pdf
-        Size:
-          type: integer
-          examples:
-            - 1048576
-        MimeType:
-          type: string
-          examples:
-            - application/pdf
-        ModTime:
-          type: string
-          format: date-time
-        IsDir:
-          type: boolean
-        Hashes:
-          type: object
-          additionalProperties:
-            type: string
-        ID:
-          type: string
-        Metadata:
-          type: object
-    ListOptions:
-      type: object
-      properties:
-        recurse:
-          type: boolean
-          default: false
-        noModTime:
-          type: boolean
-          default: false
-        showEncrypted:
-          type: boolean
-          default: false
-        showOrigIDs:
-          type: boolean
-          default: false
-        showHash:
-          type: boolean
-          default: false
-        noMimeType:
-          type: boolean
-          default: false
-        dirsOnly:
-          type: boolean
-          default: false
-        filesOnly:
-          type: boolean
-          default: false
-        metadata:
-          type: boolean
-          default: false
-        hashTypes:
-          type: array
-          items:
-            type: string
-    JobStatus:
-      type: object
-      properties:
-        finished:
-          type: boolean
-        duration:
-          type: number
-        endTime:
-          type: string
-          format: date-time
-        startTime:
-          type: string
-          format: date-time
-        error:
-          type: string
-        id:
-          type: integer
-        success:
-          type: boolean
-        output:
-          type: object
-        progress:
-          type: object
-        executeId:
-          type: string
-          description: "Rclone instance ID. Changes after restart."
-        group:
-          type: string
-          description: "Stats group name for this job."
-    TransferStats:
-      type: object
-      properties:
-        bytes:
-          type: integer
-        checks:
-          type: integer
-        deletes:
-          type: integer
-        deletedDirs:
-          type: integer
-        elapsedTime:
-          type: number
-        errors:
-          type: integer
-        eta:
-          type: integer
-          nullable: true
-          description: Estimated seconds until group completes, or null if unknown.
-        fatalError:
-          type: boolean
-        lastError:
-          type: string
-        listed:
-          type: integer
-        renames:
-          type: integer
-        retryError:
-          type: boolean
-        serverSideCopies:
-          type: integer
-        serverSideCopyBytes:
-          type: integer
-        serverSideMoves:
-          type: integer
-        serverSideMoveBytes:
-          type: integer
-        speed:
-          type: number
-        totalBytes:
-          type: integer
-        totalChecks:
-          type: integer
-        totalTransfers:
-          type: integer
-        transferTime:
-          type: number
-        transfers:
-          type: integer
-        transferring:
-          type: array
-          items:
-            type: object
-            properties:
-              name:
-                type: string
-              size:
-                type: integer
-              bytes:
-                type: integer
-              percentage:
-                type: number
-              speed:
-                type: number
-              speedAvg:
-                type: number
-              eta:
-                type: integer
-                nullable: true
-        checking:
-          type: array
-          items:
-            type: string
-    MountOptions:
-      type: object
-      properties:
-        AllowOther:
-          type: boolean
-        AllowNonEmpty:
-          type: boolean
-        AllowRoot:
-          type: boolean
-        DefaultPermissions:
-          type: boolean
-    VfsOptions:
-      type: object
-      properties:
-        CacheMode:
-          type: integer
-          enum:
-            - 0
-            - 1
-            - 2
-            - 3
-          default: 0
-        CacheMaxAge:
-          type: string
-          examples:
-            - 1h0m0s
-        CacheMaxSize:
-          type: string
-          examples:
-            - 10G
-        ReadAhead:
-          type: string
-          examples:
-            - 128k
     ServeInfo:
       type: object
       properties:
@@ -790,150 +1584,6 @@ components:
           type: string
           examples:
             - /tmp
-    OptionExample:
-      type: object
-      description: A predefined value that can be selected from a list.
-      properties:
-        Value:
-          type: string
-          description: The example value.
-        Help:
-          type: string
-          description: Help text for this example value.
-    OptionInfo:
-      type: object
-      description: >-
-        Describes a single rclone configuration option. Used by options/info
-        (for main config) and config/providers (for backend config) to expose
-        option metadata for building UIs.
-      required:
-        - Name
-        - FieldName
-        - Help
-        - Default
-        - Value
-        - Hide
-        - Required
-        - IsPassword
-        - NoPrefix
-        - Advanced
-        - Exclusive
-        - Sensitive
-      properties:
-        Name:
-          type: string
-          description: >-
-            Name of the option in snake_case. Becomes the command line flag
-            with underscores replaced by hyphens.
-          examples:
-            - log_level
-        FieldName:
-          type: string
-          description: >-
-            Name of the field used in the RC. If blank, use Name. May contain
-            "." for nested fields.
-          examples:
-            - LogLevel
-        Help:
-          type: string
-          description: >-
-            Help text. Starts with a single sentence on a single line. May be
-            multiple lines separated by newline characters.
-          examples:
-            - "Log level DEBUG|INFO|NOTICE|ERROR"
-        Groups:
-          type: string
-          description: >-
-            Groups this option belongs to, as a comma-separated string for
-            option classification.
-          examples:
-            - Logging
-        Provider:
-          type: string
-          description: Set to filter on provider.
-        Default:
-          description: >-
-            Default value for this option. The type varies depending on the
-            option (string, number, boolean, array, object, or null).
-          examples:
-            - 5
-        Value:
-          description: >-
-            Current value of this option. Null if not explicitly set (the
-            default is used).
-          nullable: true
-          examples:
-            - null
-        Examples:
-          type: array
-          description: >-
-            Predefined values that can be selected from a list
-            (multiple-choice option).
-          items:
-            $ref: "#/components/schemas/OptionExample"
-        ShortOpt:
-          type: string
-          description: The short (single-character) command line option for this.
-          examples:
-            - P
-        Hide:
-          type: integer
-          description: >-
-            Visibility bitmask. If non-zero, this option is hidden from the
-            configurator (1) or the command line (2), or both (3).
-          examples:
-            - 0
-        Required:
-          type: boolean
-          description: >-
-            Whether this option is required, meaning value cannot be empty
-            unless there is a Default set.
-          examples:
-            - false
-        IsPassword:
-          type: boolean
-          description: Set if the option is a password.
-          examples:
-            - false
-        NoPrefix:
-          type: boolean
-          description: Set if the option should not use the backend prefix.
-          examples:
-            - true
-        Advanced:
-          type: boolean
-          description: Set if this is an advanced config option.
-          examples:
-            - false
-        Exclusive:
-          type: boolean
-          description: >-
-            Set if the answer can only be one of the Examples values (empty
-            string allowed unless Required or Default is set).
-          examples:
-            - false
-        Sensitive:
-          type: boolean
-          description: Set if this option should be redacted when using rclone config redacted.
-          examples:
-            - false
-        DefaultStr:
-          type: string
-          description: Human-readable string representation of the Default value.
-          examples:
-            - "NOTICE"
-        ValueStr:
-          type: string
-          description: Human-readable string representation of the current Value.
-          examples:
-            - "NOTICE"
-        Type:
-          type: string
-          description: >-
-            The type of this option (e.g. string, bool, int, Duration,
-            SizeSuffix, LogLevel, FileMode, etc.).
-          examples:
-            - LogLevel
 paths:
   /rc/noop:
     post:
@@ -1160,7 +1810,6 @@ paths:
             schema:
               type: object
             example:
-
   /core/version:
     post:
       operationId: core_version
@@ -3875,6 +4524,250 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /job/list:
+    post:
+      operationId: job_list
+      tags:
+        - Job
+      summary: List all jobs
+      description: >-
+        Returns a list of all async jobs, including their IDs, which are still
+        running, and which have finished. Jobs are created when you pass _async=true
+        to any endpoint. Use the returned job IDs with job/status to check progress
+        or job/stop to cancel a running job.
+      responses:
+        "200":
+          description: Success.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  executeId:
+                    type: string
+                    examples:
+                      - "d794c33c-463e-4acf-b911-f4b23e4f40b7"
+                  jobids:
+                    type: array
+                    items:
+                      type: integer
+                  runningIds:
+                    type: array
+                    items:
+                      type: integer
+                  finishedIds:
+                    type: array
+                    items:
+                      type: integer
+              example:
+                executeId: "d794c33c-463e-4acf-b911-f4b23e4f40b7"
+                jobids:
+                  - 1
+                  - 2
+                  - 3
+                runningIds:
+                  - 3
+                finishedIds:
+                  - 1
+                  - 2
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+            example:
+
+  /job/status:
+    post:
+      operationId: job_status
+      tags:
+        - Job
+      summary: Get job status
+      description: >-
+        Returns the current status of an async job, including whether it has
+        finished, how long it has been running, and whether it succeeded or
+        encountered errors. Poll this endpoint periodically to track the progress
+        of long-running operations like sync or copy.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                jobid:
+                  type: integer
+                  examples:
+                    - 1
+              required:
+                - jobid
+      responses:
+        "200":
+          description: Success.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JobStatus"
+              example:
+                finished: true
+                duration: 45.2
+                id: 1
+                success: true
+        "400":
+          description: Missing required parameter.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BadRequestResponse"
+        "500":
+          description: Error.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /job/stop:
+    post:
+      operationId: job_stop
+      tags:
+        - Job
+      summary: Stop a running job
+      description: >-
+        Cancels a running async job by its ID. The job will be stopped as soon as
+        possible, but files already in the process of transferring may complete
+        first. Use job/list to find the ID of the job you want to stop.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                jobid:
+                  type: integer
+              required:
+                - jobid
+      responses:
+        "200":
+          description: Success.
+          content:
+            application/json:
+              schema:
+                type: object
+                description: "Empty response on success."
+        "400":
+          description: Missing required parameter.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BadRequestResponse"
+        "500":
+          description: Error.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /job/stopgroup:
+    post:
+      operationId: job_stopgroup
+      tags:
+        - Job
+      summary: Stop all jobs in a group
+      description: >-
+        Cancels all running async jobs that belong to a specific stats group.
+        Stats groups are named like "job/1", "job/2", etc. Use core/group-list
+        to see available group names. Useful for cancelling a batch of related
+        operations at once.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                group:
+                  type: string
+              required:
+                - group
+      responses:
+        "200":
+          description: Success.
+          content:
+            application/json:
+              schema:
+                type: object
+                description: "Empty response on success."
+        "400":
+          description: Missing required parameter.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BadRequestResponse"
+        "500":
+          description: Error.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /job/batch:
+    post:
+      operationId: job_batch
+      tags:
+        - Job
+      summary: Execute batch commands
+      description: >-
+        Executes multiple RC commands in a single HTTP request. Each input item
+        specifies a _path (the RC endpoint) and any parameters for that call.
+        Use the concurrency parameter to control how many commands run in parallel.
+        This reduces network round trips when you need to call several endpoints.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                concurrency:
+                  type: integer
+                  examples:
+                    - 4
+                inputs:
+                  type: array
+                  items:
+                    type: object
+                    required:
+                      - _path
+                    properties:
+                      _path:
+                        type: string
+                    additionalProperties: true
+              required:
+                - inputs
+            example:
+              inputs:
+                - _path: rc/noop
+                  msg: hello
+                - _path: core/version
+      responses:
+        "200":
+          description: Success.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  results:
+                    type: array
+                    items:
+                      type: object
+                      description: "Result from each command, or error object if command failed."
+        "400":
+          description: Missing required parameter.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BadRequestResponse"
+        "500":
+          description: Error.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /mount/mount:
     post:
       operationId: mount_mount
@@ -4109,7 +5002,6 @@ paths:
             schema:
               type: object
             example:
-
   /vfs/refresh:
     post:
       operationId: vfs_refresh
@@ -4391,250 +5283,6 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
-  /job/list:
-    post:
-      operationId: job_list
-      tags:
-        - Job
-      summary: List all jobs
-      description: >-
-        Returns a list of all async jobs, including their IDs, which are still
-        running, and which have finished. Jobs are created when you pass _async=true
-        to any endpoint. Use the returned job IDs with job/status to check progress
-        or job/stop to cancel a running job.
-      responses:
-        "200":
-          description: Success.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  executeId:
-                    type: string
-                    examples:
-                      - "d794c33c-463e-4acf-b911-f4b23e4f40b7"
-                  jobids:
-                    type: array
-                    items:
-                      type: integer
-                  runningIds:
-                    type: array
-                    items:
-                      type: integer
-                  finishedIds:
-                    type: array
-                    items:
-                      type: integer
-              example:
-                executeId: "d794c33c-463e-4acf-b911-f4b23e4f40b7"
-                jobids:
-                  - 1
-                  - 2
-                  - 3
-                runningIds:
-                  - 3
-                finishedIds:
-                  - 1
-                  - 2
-      requestBody:
-        content:
-          application/json:
-            schema:
-              type: object
-            example:
-
-  /job/status:
-    post:
-      operationId: job_status
-      tags:
-        - Job
-      summary: Get job status
-      description: >-
-        Returns the current status of an async job, including whether it has
-        finished, how long it has been running, and whether it succeeded or
-        encountered errors. Poll this endpoint periodically to track the progress
-        of long-running operations like sync or copy.
-      requestBody:
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                jobid:
-                  type: integer
-                  examples:
-                    - 1
-              required:
-                - jobid
-      responses:
-        "200":
-          description: Success.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/JobStatus"
-              example:
-                finished: true
-                duration: 45.2
-                id: 1
-                success: true
-        "400":
-          description: Missing required parameter.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/BadRequestResponse"
-        "500":
-          description: Error.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-  /job/stop:
-    post:
-      operationId: job_stop
-      tags:
-        - Job
-      summary: Stop a running job
-      description: >-
-        Cancels a running async job by its ID. The job will be stopped as soon as
-        possible, but files already in the process of transferring may complete
-        first. Use job/list to find the ID of the job you want to stop.
-      requestBody:
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                jobid:
-                  type: integer
-              required:
-                - jobid
-      responses:
-        "200":
-          description: Success.
-          content:
-            application/json:
-              schema:
-                type: object
-                description: "Empty response on success."
-        "400":
-          description: Missing required parameter.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/BadRequestResponse"
-        "500":
-          description: Error.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-  /job/stopgroup:
-    post:
-      operationId: job_stopgroup
-      tags:
-        - Job
-      summary: Stop all jobs in a group
-      description: >-
-        Cancels all running async jobs that belong to a specific stats group.
-        Stats groups are named like "job/1", "job/2", etc. Use core/group-list
-        to see available group names. Useful for cancelling a batch of related
-        operations at once.
-      requestBody:
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                group:
-                  type: string
-              required:
-                - group
-      responses:
-        "200":
-          description: Success.
-          content:
-            application/json:
-              schema:
-                type: object
-                description: "Empty response on success."
-        "400":
-          description: Missing required parameter.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/BadRequestResponse"
-        "500":
-          description: Error.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-  /job/batch:
-    post:
-      operationId: job_batch
-      tags:
-        - Job
-      summary: Execute batch commands
-      description: >-
-        Executes multiple RC commands in a single HTTP request. Each input item
-        specifies a _path (the RC endpoint) and any parameters for that call.
-        Use the concurrency parameter to control how many commands run in parallel.
-        This reduces network round trips when you need to call several endpoints.
-      requestBody:
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                concurrency:
-                  type: integer
-                  examples:
-                    - 4
-                inputs:
-                  type: array
-                  items:
-                    type: object
-                    required:
-                      - _path
-                    properties:
-                      _path:
-                        type: string
-                    additionalProperties: true
-              required:
-                - inputs
-            example:
-              inputs:
-                - _path: rc/noop
-                  msg: hello
-                - _path: core/version
-      responses:
-        "200":
-          description: Success.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  results:
-                    type: array
-                    items:
-                      type: object
-                      description: "Result from each command, or error object if command failed."
-        "400":
-          description: Missing required parameter.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/BadRequestResponse"
-        "500":
-          description: Error.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
   /serve/start:
     post:
       operationId: serve_start
@@ -4843,7 +5491,6 @@ paths:
             schema:
               type: object
             example:
-
   /options/get:
     post:
       operationId: options_get
@@ -4997,7 +5644,6 @@ paths:
             schema:
               type: object
             example:
-
   /cache/expire:
     post:
       operationId: cache_expire
@@ -5121,7 +5767,6 @@ paths:
             schema:
               type: object
             example:
-
   /backend/command:
     post:
       operationId: backend_command
@@ -5245,7 +5890,177 @@ paths:
             schema:
               type: object
             example:
-
+  /debug/set-block-profile-rate:
+    post:
+      operationId: debug_set-block-profile-rate
+      tags:
+        - Debug
+      summary: Set block profile rate
+      description: >-
+        Sets the Go runtime block profile rate, which controls how frequently
+        blocking events (like mutex waits and channel operations) are recorded in
+        profiles. Set to 0 to disable, or a positive number for the sampling rate
+        in nanoseconds. Intended for advanced performance debugging.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                rate:
+                  type: integer
+              required:
+                - rate
+      responses:
+        "200":
+          description: Success.
+          content:
+            application/json:
+              schema:
+                type: object
+                description: "Empty response on success."
+        "400":
+          description: Missing required parameter.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BadRequestResponse"
+        "500":
+          description: Error.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /debug/set-gc-percent:
+    post:
+      operationId: debug_set-gc-percent
+      tags:
+        - Debug
+      summary: Set GC percentage
+      description: >-
+        Sets the Go garbage collector target percentage. A value of 100 (the
+        default) means GC runs when the heap doubles in size. Lower values trigger
+        GC more often (using less memory but more CPU), higher values trigger it
+        less often. Set to -1 to disable automatic GC entirely.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                gc-percent:
+                  type: integer
+              required:
+                - gc-percent
+      responses:
+        "200":
+          description: Success.
+          content:
+            application/json:
+              schema:
+                type: object
+                description: "Empty response on success."
+        "400":
+          description: Missing required parameter.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BadRequestResponse"
+        "500":
+          description: Error.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /debug/set-mutex-profile-fraction:
+    post:
+      operationId: debug_set-mutex-profile-fraction
+      tags:
+        - Debug
+      summary: Set mutex profile fraction
+      description: >-
+        Sets the fraction of mutex contention events that are reported in the
+        mutex profile. Set to 0 to disable, or a positive number N to report 1/N
+        of all events. Returns the previous rate. Intended for diagnosing lock
+        contention issues in advanced debugging scenarios.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                rate:
+                  type: integer
+              required:
+                - rate
+      responses:
+        "200":
+          description: Success.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  previousRate:
+                    type: integer
+              examples:
+                - previousRate: 0
+        "400":
+          description: Missing required parameter.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BadRequestResponse"
+        "500":
+          description: Error.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /debug/set-soft-memory-limit:
+    post:
+      operationId: debug_set-soft-memory-limit
+      tags:
+        - Debug
+      summary: Set soft memory limit
+      description: >-
+        Sets the Go runtime soft memory limit in bytes. When memory usage
+        approaches this limit, the garbage collector will run more aggressively
+        to try to stay under it. This is a soft limit — rclone may briefly exceed
+        it. Useful for constraining rclone memory usage on shared or
+        resource-limited systems.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                mem-limit:
+                  type: integer
+                  examples:
+                    - 1073741824
+              required:
+                - mem-limit
+      responses:
+        "200":
+          description: Success.
+          content:
+            application/json:
+              schema:
+                type: object
+                description: "Empty response on success."
+        "400":
+          description: Missing required parameter.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BadRequestResponse"
+        "500":
+          description: Error.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /pluginsctl/addPlugin:
     post:
       operationId: pluginsctl_addPlugin
@@ -5449,177 +6264,6 @@ paths:
                   type: string
               required:
                 - name
-      responses:
-        "200":
-          description: Success.
-          content:
-            application/json:
-              schema:
-                type: object
-                description: "Empty response on success."
-        "400":
-          description: Missing required parameter.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/BadRequestResponse"
-        "500":
-          description: Error.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-  /debug/set-block-profile-rate:
-    post:
-      operationId: debug_set-block-profile-rate
-      tags:
-        - Debug
-      summary: Set block profile rate
-      description: >-
-        Sets the Go runtime block profile rate, which controls how frequently
-        blocking events (like mutex waits and channel operations) are recorded in
-        profiles. Set to 0 to disable, or a positive number for the sampling rate
-        in nanoseconds. Intended for advanced performance debugging.
-      requestBody:
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                rate:
-                  type: integer
-              required:
-                - rate
-      responses:
-        "200":
-          description: Success.
-          content:
-            application/json:
-              schema:
-                type: object
-                description: "Empty response on success."
-        "400":
-          description: Missing required parameter.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/BadRequestResponse"
-        "500":
-          description: Error.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-  /debug/set-gc-percent:
-    post:
-      operationId: debug_set-gc-percent
-      tags:
-        - Debug
-      summary: Set GC percentage
-      description: >-
-        Sets the Go garbage collector target percentage. A value of 100 (the
-        default) means GC runs when the heap doubles in size. Lower values trigger
-        GC more often (using less memory but more CPU), higher values trigger it
-        less often. Set to -1 to disable automatic GC entirely.
-      requestBody:
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                gc-percent:
-                  type: integer
-              required:
-                - gc-percent
-      responses:
-        "200":
-          description: Success.
-          content:
-            application/json:
-              schema:
-                type: object
-                description: "Empty response on success."
-        "400":
-          description: Missing required parameter.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/BadRequestResponse"
-        "500":
-          description: Error.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-  /debug/set-mutex-profile-fraction:
-    post:
-      operationId: debug_set-mutex-profile-fraction
-      tags:
-        - Debug
-      summary: Set mutex profile fraction
-      description: >-
-        Sets the fraction of mutex contention events that are reported in the
-        mutex profile. Set to 0 to disable, or a positive number N to report 1/N
-        of all events. Returns the previous rate. Intended for diagnosing lock
-        contention issues in advanced debugging scenarios.
-      requestBody:
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                rate:
-                  type: integer
-              required:
-                - rate
-      responses:
-        "200":
-          description: Success.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  previousRate:
-                    type: integer
-              examples:
-                - previousRate: 0
-        "400":
-          description: Missing required parameter.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/BadRequestResponse"
-        "500":
-          description: Error.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-  /debug/set-soft-memory-limit:
-    post:
-      operationId: debug_set-soft-memory-limit
-      tags:
-        - Debug
-      summary: Set soft memory limit
-      description: >-
-        Sets the Go runtime soft memory limit in bytes. When memory usage
-        approaches this limit, the garbage collector will run more aggressively
-        to try to stay under it. This is a soft limit — rclone may briefly exceed
-        it. Useful for constraining rclone memory usage on shared or
-        resource-limited systems.
-      requestBody:
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                mem-limit:
-                  type: integer
-                  examples:
-                    - 1073741824
-              required:
-                - mem-limit
       responses:
         "200":
           description: Success.
