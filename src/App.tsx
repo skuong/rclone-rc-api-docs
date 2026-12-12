@@ -14,7 +14,7 @@ function App() {
         showDeveloperTools: "localhost",
         defaultHttpClient: {
           targetKey: "js",
-          clientKey: "axio",
+          clientKey: "axios",
         },
         metaData: {
           title: "Rclone RC API Reference",
