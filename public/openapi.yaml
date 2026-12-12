@@ -10881,40 +10881,72 @@ paths:
       operationId: fscache_clear
       tags:
         - FsCache
-      summary: Clear filesystem cache
-      description: >-
-        Clears the internal filesystem object cache, forcing rclone to re-create
-        filesystem objects on next use. This can help resolve stale connection
-        issues or force rclone to pick up configuration changes for a remote
-        without restarting.
-      responses:
-        "200":
-          description: Success.
-          content:
-            application/json:
-              schema:
-                type: object
-                description: "Empty response on success."
+      summary: Clear the cache of remote connections
+      description: |
+        rclone keeps recently used **remote objects (Fs) in memory** for a while, so
+        repeated RC calls to the same remote don't reconnect and re-authenticate each
+        time. `fscache/clear` empties that cache.
+
+        **When to use:** after changing a remote's settings with `config/update` (or
+        editing rclone.conf), call this so the next request builds the remote again
+        with the new settings instead of using a stale cached one.
+
+        It doesn't touch the VFS cache, the cache backend or any files.
+
+        **CLI:** `rclone rc fscache/clear`
+      security:
+        - basicAuth: []
       requestBody:
         content:
           application/json:
             schema:
               type: object
-            example:
+            examples:
+              empty:
+                summary: No parameters
+                value: {}
+      responses:
+        "200":
+          description: "**Cleared.**"
+          content:
+            application/json:
+              schema:
+                type: object
+              examples:
+                done:
+                  summary: Done
+                  value: {}
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
 
   /fscache/entries:
     post:
       operationId: fscache_entries
       tags:
         - FsCache
-      summary: Get cache entry count
-      description: >-
-        Returns the number of filesystem objects currently held in the internal
-        cache. A high number may indicate many remotes have been accessed. Use
-        fscache/clear to reset the cache if needed.
+      summary: Count cached remote connections
+      description: |
+        Returns **how many remote objects are in the Fs cache**. Every distinct
+        `fs` string you've used recently (`data:`, `data:src`, `mem:backup`…) is one entry.
+        Entries expire on their own after a short idle time.
+
+        **CLI:** `rclone rc fscache/entries`
+      security:
+        - basicAuth: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+            examples:
+              empty:
+                summary: No parameters
+                value: {}
       responses:
         "200":
-          description: Success.
+          description: "**Entry count.**"
           content:
             application/json:
               schema:
@@ -10923,13 +10955,18 @@ paths:
                   entries:
                     type: integer
               examples:
-                - entries: 5
-      requestBody:
-        content:
-          application/json:
-            schema:
-              type: object
-            example:
+                some:
+                  summary: Several remotes cached
+                  value:
+                    entries: 8
+                empty:
+                  summary: Right after fscache/clear
+                  value:
+                    entries: 0
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
   /debug/set-block-profile-rate:
     post:
       operationId: debug_set-block-profile-rate
