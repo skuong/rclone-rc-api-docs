@@ -8,7 +8,8 @@
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "preview": "vite preview",
-    "validate": "node scripts/validate-openapi.mjs"
+    "validate": "node scripts/validate-openapi.mjs",
+    "try-examples": "node scripts/try-examples.mjs"
   },
   "dependencies": {
     "@scalar/api-reference-react": "^0.9.104",
