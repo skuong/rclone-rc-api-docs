@@ -91,8 +91,8 @@ info:
     |---|---|---|
     | `data:` | Local folder `/data`, pre-filled with sample files | `{"fs":"data:","remote":""}` |
     | `mem:` | In-memory storage, empty, lost on restart | a scratch destination for copies |
-    | `s3:` | S3-compatible object storage (served by `rclone serve s3`, API on http://localhost:9000) | bucket `s3:playground` |
-    | `webdav:` | A WebDAV server (powered by `rclone serve webdav`) | `{"fs":"webdav:","remote":""}` |
+    | `s3:` | S3-compatible object storage (served by `rclone serve s3`, API on http://localhost:9000) | bucket `s3:playground` (sample files copied in) |
+    | `webdav:` | A WebDAV server (`rclone serve webdav`), sample files copied in | `{"fs":"webdav:","remote":""}` |
     | `secret:` | Encrypted ([crypt](https://rclone.org/crypt/)) remote stored in `data:encrypted` | files are encrypted on disk |
 
     The playground RC server needs a login: **user `admin`, password `rcadminpass`**
@@ -100,8 +100,14 @@ info:
     Ports `8081-8085` are published too, so servers you start with **Serve → serve/start**
     are reachable from your machine.
 
-    See [`examples/README.md`](https://github.com/skuong/rclone-rc-api-docs/tree/main/examples)
-    for the smaller single-purpose setups (local files, S3, WebDAV).
+    The [`examples/curl`](https://github.com/skuong/rclone-rc-api-docs/tree/main/examples/curl)
+    folder has short scripts that walk through common tasks against the playground
+    (basics, async jobs with polling, batches, filters, serving files). See
+    [`examples/README.md`](https://github.com/skuong/rclone-rc-api-docs/tree/main/examples)
+    for those and for smaller single-purpose setups (local files, S3, WebDAV).
+
+    Reset the playground to fresh sample data with
+    `docker compose -f playground.docker-compose.yaml down -v`.
 
     ---
 

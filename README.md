@@ -7,9 +7,24 @@ Visit live docs here: https://rclone-rc.api.mexhov.com/
 ## Motivation
 Rclone RC documentation is, with all due respect, not easy to get started with and doesn't have the playground to test.
 
-I made this project so I can test the RC APIs qucikly to learn what it's about and if I want to dig deeper, I can use example in the `examples` folder to test syncing between different servers.
+I made this project so I can test the RC APIs quickly to learn what it's about and if I want to dig deeper, I can use example in the `examples` folder to test syncing between different servers.
 
 This project also serves as a friendly docs when I need to learn and use Rclone again.
+
+## What's documented
+
+Every RC command in **rclone v1.76.1** (97 commands, checked against a running
+rclone) plus the plain HTTP endpoints (`/metrics`, `/debug/pprof`, `--rc-serve` file
+access). For each one:
+
+- what it does and when to use it, in plain words, with a parameter table and gotchas
+- request examples you can send from the page
+- every response variant (success, async 202, 400/401/403/404/500) with real example
+  bodies and an explanation
+- the matching `rclone rc` CLI command
+
+The intro page covers authentication, how to pass remotes, async jobs, `_config` /
+`_filter`, error handling and CORS.
 
 ## I. Quick Start
 
@@ -32,16 +47,25 @@ pnpm dev
 
 Visit: http://localhost:5173/
 
-### 4. Playing with Rclone RC APIs
-First, let's spin up rclone rc server
+### 4. Start an rclone RC server
 
-Note: **Make sure you installed rclone**.
+**Easiest: the Docker playground** (sample files and 5 ready-made remotes):
+
+```bash
+cd examples
+docker compose -f playground.docker-compose.yaml --env-file .env.example up
+```
+
+Log in with `admin` / `rcadminpass` in the docs' **Authentication** box. See
+[`examples/README.md`](examples/README.md) for details and `curl` walkthrough scripts.
+
+**Or with rclone installed locally:**
 
 ```bash
 rclone rcd --rc-allow-origin='http://localhost:5173' --rc-no-auth
 ```
 
-or
+or with a login:
 
 ```bash
 rclone rcd --rc-user=rick --rc-pass=astleypass --rc-allow-origin='http://localhost:5173'
@@ -50,29 +74,28 @@ rclone rcd --rc-user=rick --rc-pass=astleypass --rc-allow-origin='http://localho
 Now you can play with RC APIs.
 <img width="1000" alt="Scalar UI showing sending request to Rclone RC with user and password" src="https://github.com/user-attachments/assets/484bbdde-ab6a-4dd8-9490-16b847b64e4a" />
 
+## II. More Docker examples
 
-## II. Explore more with examples (using **Docker**)
-
-**Note**: Make sure you have docker running.
-
-### 1. Get into the `examples` directory
 ```bash
 cd examples
-```
-
-### 2. Run docker services using Docker Compose file
-```bash
 docker compose -f local-file.docker-compose.yaml --env-file .env.example up
-```
-
-or
-
-```bash
-docker compose -f minio-s3.docker-compose.yaml --env-file .env.example up
-```
-
-or
-
-```bash
+docker compose -f s3.docker-compose.yaml --env-file .env.example up
 docker compose -f webdav.docker-compose.yaml --env-file .env.example up
 ```
+
+The root [`docker-compose.yaml`](docker-compose.yaml) starts a bare RC server
+without a login.
+
+> `--rc-web-gui` was removed in rclone v1.76 and now stops rclone at startup. For a
+> web UI, use `rclone gui`.
+
+## III. Checking the docs
+
+```bash
+pnpm validate        # OpenAPI validity + doc-quality rules for every endpoint
+pnpm validate --rc-url=http://localhost:5572 --rc-auth=admin:rcadminpass
+                     # ...and compare with the commands a running rclone reports
+pnpm try-examples    # send every request example to the playground
+```
+
+The spec lives in [`public/openapi.yaml`](public/openapi.yaml).
